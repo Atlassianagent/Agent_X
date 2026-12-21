@@ -31,12 +31,14 @@ const preview = xcss({
   borderRadius: 'radius.medium',
 });
 const hints = {
-  NO_LINKS: 'Link an open issue using “blocks” and set both due dates to compare handoffs.',
+  NO_LINKS:
+    'Link an open issue using “blocks” and set a due date on each issue. Refresh here to compare their deadlines.',
   MISSING_DUE_DATE: 'Set the missing due date in Jira, then refresh this check.',
   UNSUPPORTED_LINKS:
     'This check needs a supported “blocks” relationship. Check issue linking with your Jira admin.',
   COMPLETED: 'This issue is complete. Open an active issue to check its handoff.',
-  CLEAR: 'This comparison covers due dates on visible, directly blocked work only.',
+  CLEAR:
+    'We compared deadlines for directly blocked issues you can see. Closed issues are excluded.',
   NO_FUTURE_DATE:
     'The affected deadlines are too close for an earlier handoff. Agree on a revised plan with the team.',
 };
@@ -134,10 +136,11 @@ function Compare({ result, choices, selected, setDate, onReview }) {
   );
 }
 
-function Evidence({ data }) {
+function Evidence({ data, openProject }) {
   const rows = visibleRows(data.conflicts);
   const reasons = Array.isArray(data.reasons) ? data.reasons.filter(isText).slice(0, 20) : [];
   const hint = Object.hasOwn(hints, data.reasonCode) ? hints[data.reasonCode] : null;
+  const guide = !rows.length && hint && data.reasonCode !== 'NO_FUTURE_DATE';
   return (
     <Stack space="space.100">
       {rows.length > 0 && (
@@ -149,7 +152,21 @@ function Evidence({ data }) {
       {reasons.map((reason, i) => (
         <Text key={i}>{reason}</Text>
       ))}
-      {hint && <Text color="color.text.subtle">{hint}</Text>}
+      {guide ? (
+        <Box padding="space.200" xcss={comparison}>
+          <Stack space="space.150" alignInline="start">
+            <Heading size="small">
+              {data.reasonCode === 'CLEAR' ? 'What we checked' : 'Next step'}
+            </Heading>
+            <Text>{hint}</Text>
+            <Button appearance="primary" onClick={openProject}>
+              Check project
+            </Button>
+          </Stack>
+        </Box>
+      ) : (
+        hint && <Text color="color.text.subtle">{hint}</Text>
+      )}
       {!rows.length && !hint && !reasons.length && (
         <Text color="color.text.subtle">No linked deadlines were returned for comparison.</Text>
       )}
@@ -157,7 +174,7 @@ function Evidence({ data }) {
   );
 }
 
-export function Insight({ check, tools }) {
+export function Insight({ check, tools, openProject }) {
   const now = useClock();
   const [selection, setSelection] = useState(null);
   const [review, setReview] = useState(null);
@@ -232,7 +249,7 @@ export function Insight({ check, tools }) {
         )}
       </Stack>
       {selected && !receipt && <Timeline data={data} choices={choices} selected={selected} />}
-      <Evidence data={data} />
+      <Evidence data={data} openProject={openProject} />
       {choices.length > 0 && !receipt && (
         <Compare
           result={result}

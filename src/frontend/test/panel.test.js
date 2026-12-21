@@ -168,6 +168,17 @@ for (const [label, fixture] of [
   });
 }
 
+test('an unlinked issue offers a project check without posting or prefetching', async (t) => {
+  const ui = await setup(t, {
+    'get-item-insight': () => response({ issueKey: item.issueKey, reasonCode: 'NO_LINKS' }),
+  });
+  assert.equal(ui.calls.length, 2);
+  await ui.click('Check project');
+  assert.equal(ui.find('Tabs')[0].props.selected, 1);
+  assert.deepEqual(ui.calls.slice(2), [['get-project-summary', { projectKey: 'PAY' }]]);
+  assert.match(ui.text(), /Visible issues checked/);
+});
+
 test('retry recovers from a rejected context call', async (t) => {
   let tries = 0;
   const ui = await setup(t, {

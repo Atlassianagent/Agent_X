@@ -27,7 +27,7 @@ function Workspace({ tools, context }) {
       </TabList>
       <TabPanel>
         <Box xcss={body} paddingBlock="space.200">
-          <Insight tools={tools} check={check} />
+          <Insight tools={tools} check={check} openProject={() => setTab(1)} />
         </Box>
       </TabPanel>
       <TabPanel>
