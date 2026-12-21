@@ -28,6 +28,74 @@ modules:
           description: The comment that needs to be added to the issue
           required: true
       actionVerb: CREATE
+    - key: get-assigned-issues
+      name: Get Assigned Issues
+      function: getAssignedIssues
+      description: Retrieves a page of Jira issues assigned to the currently logged-in
+        user, returning issue key, summary, status, priority, and assignee.
+      inputs:
+        maxResults:
+          title: Max Results
+          type: integer
+          description: Optional maximum number of issues to return per page (1-100,
+            default 50).
+          required: false
+        nextPageToken:
+          title: Next Page Token
+          type: string
+          description: Optional pagination token returned from a previous call to fetch
+            the next page.
+          required: false
+      actionVerb: GET
+    - key: get-issue-context
+      name: Get Issue Context
+      function: getIssueContext
+      description: Retrieves combined development context for a Jira issue, including
+        Jira issue details and comments (plain text and raw ADF) plus related
+        GitHub pull requests and source URLs. Returns partial Jira context if
+        GitHub is unavailable.
+      inputs:
+        issueKey:
+          title: Issue Key
+          type: string
+          description: The Jira issue key to retrieve (for example, PROJ-123).
+          required: true
+        maxResults:
+          title: Max Results
+          type: integer
+          description: Optional maximum number of comments to return per page (1-100,
+            default 50).
+          required: false
+        startAt:
+          title: Start At
+          type: integer
+          description: Optional zero-based comment offset for pagination (default 0).
+          required: false
+      actionVerb: GET
+    - key: get-project-issues
+      name: Get Project Issues
+      function: getProjectIssues
+      description: Retrieves a page of Jira issues belonging to a specific project,
+        returning issue key, summary, status, priority, and assignee.
+      inputs:
+        projectKey:
+          title: Project Key
+          type: string
+          description: The Jira project key to list issues for (for example, PROJ).
+          required: true
+        maxResults:
+          title: Max Results
+          type: integer
+          description: Optional maximum number of issues to return per page (1-100,
+            default 50).
+          required: false
+        nextPageToken:
+          title: Next Page Token
+          type: string
+          description: Optional pagination token returned from a previous call to fetch
+            the next page.
+          required: false
+      actionVerb: GET
   rovo:agent:
     - key: atlassian-hackathon-hello-world-agent
       name: atlassian_hackathon
@@ -78,11 +146,20 @@ modules:
       actions:
         - fetch-comments
         - add-comment
+        - get-assigned-issues
+        - get-issue-context
+        - get-project-issues
   function:
     - key: fetchComments
       handler: index.fetchComments
     - key: addCommentToIssue
       handler: index.addComment
+    - key: getAssignedIssues
+      handler: index.getAssignedIssuesHandler
+    - key: getIssueContext
+      handler: index.getIssueContextHandler
+    - key: getProjectIssues
+      handler: index.getProjectIssuesHandler
 app:
   runtime:
     name: nodejs26.x
@@ -93,3 +170,7 @@ permissions:
   scopes:
     - write:jira-work
     - read:jira-work
+  external:
+    fetch:
+      backend:
+        - address: api.github.com
