@@ -7,6 +7,9 @@
 export const DEFAULT_MAX_RESULTS = 50;
 export const MAX_RESULTS_LIMIT = 100;
 
+// Jira project keys start with an uppercase letter followed by uppercase letters, digits, or underscores.
+const PROJECT_KEY_PATTERN = /^[A-Z][A-Z0-9_]*$/;
+
 // Jira issue keys follow PROJECT_KEY-NUMBER format (e.g. DEV-123, CORE_2-45).
 const ISSUE_KEY_PATTERN = /^[A-Z][A-Z0-9_]*-\d+$/;
 
@@ -58,6 +61,40 @@ export function validateIssueKey(issueKey) {
         code: 'VALIDATION_ERROR',
         status: 400,
         message: 'issueKey must match Jira key format (for example, PROJ-123).',
+      },
+    };
+  }
+
+  return { ok: true, value: normalized };
+}
+
+/**
+ * Validates and normalizes a Jira project key before inserting it into JQL.
+ *
+ * @param {string} projectKey
+ * @returns {{ ok: true, value: string }
+ *   | { ok: false, error: { code: string, status: number, message: string } }}
+ */
+export function validateProjectKey(projectKey) {
+  if (typeof projectKey !== 'string') {
+    return {
+      ok: false,
+      error: {
+        code: 'VALIDATION_ERROR',
+        status: 400,
+        message: 'projectKey must be a non-empty string.',
+      },
+    };
+  }
+
+  const normalized = projectKey.trim().toUpperCase();
+  if (!PROJECT_KEY_PATTERN.test(normalized)) {
+    return {
+      ok: false,
+      error: {
+        code: 'VALIDATION_ERROR',
+        status: 400,
+        message: 'projectKey must match Jira project key format (for example, PROJ).',
       },
     };
   }

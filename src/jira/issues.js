@@ -3,6 +3,7 @@
  *
  * Increment 1: getAssignedIssues()
  * Increment 2: getIssueContext()
+ * Increment 3: getProjectIssues()
  */
 
 import { route } from '@forge/api';
@@ -12,6 +13,7 @@ import {
   validateCommentPagination,
   validateIssueKey,
   validatePagination,
+  validateProjectKey,
 } from './validation.js';
 
 // Only request the fields we actually return; /rest/api/3/search/jql returns IDs only by default.
@@ -173,6 +175,84 @@ export async function getIssueContext(issueKey, options = {}, deps = {}) {
         startAt: returnedStartAt,
         total,
         isLast: returnedStartAt + rawComments.length >= total,
+      },
+    },
+  };
+}
+
+// Keep the same minimal field set as assigned issues when listing a project's issues.
+const PROJECT_ISSUES_FIELDS = ['summary', 'status', 'priority', 'assignee'];
+
+/**
+ * Fetches one page of Jira issues belonging to a specific project.
+ *
+ * @param {string} projectKey - Jira project key (for example, ABC).
+ * @param {object} [options={}]
+ * @param {number} [options.maxResults=50] - Maximum number of issues to return (1-100).
+ * @param {string} [options.nextPageToken] - Token returned by a previous page.
+ * @param {object} [deps={}] - Optional dependency overrides for unit tests.
+ * @returns {Promise<{
+ *   ok: true,
+ *   data: {
+ *     projectKey: string,
+ *     issues: Array<object>,
+ *     pagination: { maxResults: number, isLast: boolean, nextPageToken: string | null }
+ *   }
+ * } | { ok: false, error: object }>}
+ */
+export async function getProjectIssues(projectKey, options = {}, deps = {}) {
+  const keyResult = validateProjectKey(projectKey);
+  if (!keyResult.ok) {
+    return keyResult;
+  }
+
+  const paginationResult = validatePagination(options);
+  if (!paginationResult.ok) {
+    return paginationResult;
+  }
+
+  const normalizedKey = keyResult.value;
+  const { maxResults, nextPageToken } = paginationResult.value;
+
+  // projectKey is strictly validated against PROJECT_KEY_PATTERN before interpolating into JQL.
+  const body = {
+    jql: `project = "${normalizedKey}" ORDER BY updated DESC`,
+    fields: PROJECT_ISSUES_FIELDS,
+    maxResults,
+  };
+
+  if (nextPageToken) {
+    body.nextPageToken = nextPageToken;
+  }
+
+  const response = await requestJiraWithHandling(
+    route`/rest/api/3/search/jql`,
+    {
+      method: 'POST',
+      headers: {
+        Accept: 'application/json',
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(body),
+    },
+    deps
+  );
+
+  if (!response.ok) {
+    return response;
+  }
+
+  const rawIssues = Array.isArray(response.data?.issues) ? response.data.issues : [];
+
+  return {
+    ok: true,
+    data: {
+      projectKey: normalizedKey,
+      issues: rawIssues.map(mapIssueSummary),
+      pagination: {
+        maxResults,
+        isLast: Boolean(response.data?.isLast),
+        nextPageToken: response.data?.nextPageToken ?? null,
       },
     },
   };
