@@ -33,7 +33,12 @@ function ProjectBadge({ item }) {
       </Lozenge>
     );
   }
-  return isText(item.status) ? <Lozenge>{item.status}</Lozenge> : null;
+  return (
+    <Inline space="space.100" alignBlock="center" shouldWrap>
+      {isText(item.status) && <Lozenge>{item.status}</Lozenge>}
+      {Number.isFinite(item.score) && <Text size="small">Score {item.score}</Text>}
+    </Inline>
+  );
 }
 
 export function IssueRows({ items, total = undefined, evidence = false }) {
@@ -43,12 +48,14 @@ export function IssueRows({ items, total = undefined, evidence = false }) {
   return (
     <Stack space="space.050">
       {visible.map((item) => (
-        <Box key={item.issueKey} xcss={rowStyle} paddingBlock="space.100">
+        <Box key={item.issueKey} xcss={rowStyle} paddingBlock="space.150">
           <Inline alignBlock="center" space="space.100" shouldWrap spread="space-between">
-            <Link href={'/browse/' + item.issueKey}>{item.issueKey}</Link>
+            <Inline alignBlock="center" space="space.150" shouldWrap>
+              <Link href={'/browse/' + item.issueKey}>{item.issueKey}</Link>
+              {titleOf(item) && <Text maxLines={1}>{titleOf(item)}</Text>}
+            </Inline>
             {evidence ? <Difference item={item} /> : <ProjectBadge item={item} />}
           </Inline>
-          {titleOf(item) && <Text maxLines={1}>{titleOf(item)}</Text>}
         </Box>
       ))}
       {rows.length > 3 && (

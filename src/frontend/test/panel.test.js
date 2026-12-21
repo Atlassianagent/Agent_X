@@ -104,8 +104,12 @@ test('load only the current issue, compare dates, cancel without writing', async
   );
   assert.match(ui.text(), /Test refunds/);
   assert.match(ui.text(), /0 left/);
+  assert.match(ui.text(), /Proposed · 13 Jan 2027/);
+  assert.match(ui.text(), /Current · 19 Jan 2027/);
   await ui.click('15 Jan 2027');
   assert.match(ui.text(), /1 left/);
+  assert.match(ui.text(), /Proposed · 15 Jan 2027/);
+  assert.doesNotMatch(ui.text(), /Proposed · 13 Jan 2027/);
   await ui.click('Review request');
   assert.match(ui.text(), /Request 15 Jan/);
   await ui.click('Cancel');
@@ -154,7 +158,12 @@ for (const [label, fixture] of [
     const ui = await setup(t, { 'get-item-insight': () => fixture });
     assert.ok(!ui.button('Review request'));
     assert.ok(ui.button('Refresh'));
-    if (label === 'original contract') assert.match(ui.text(), /No evidence/);
+    if (label === 'original contract') {
+      assert.match(ui.text(), /No evidence/);
+      assert.match(ui.text(), /Score /);
+      assert.match(ui.text(), /low/);
+    }
+    if (label !== 'no permission') assert.doesNotMatch(ui.text(), /Proposed ·/);
     if (label === 'no data') assert.match(ui.text(), /Link an open issue/);
   });
 }

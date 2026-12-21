@@ -17,7 +17,8 @@ import {
   Text,
   xcss,
 } from '@forge/react';
-import { alternatives, calendarDate, canPost, isText, visibleRows } from './display.js';
+import { alternatives, calendarDate, canPost, isText, titleOf, visibleRows } from './display.js';
+import { Timeline } from './Timeline.jsx';
 import { IssueRows } from './IssueRows.jsx';
 import { CheckStatus, Loading, Problem, useClock } from './Status.jsx';
 
@@ -73,28 +74,28 @@ function Review({ issueKey, option, pending, close, confirm }) {
   );
 }
 
-function Compare({ result, choices, onReview }) {
-  const [date, setDate] = useState('');
-  const selected = choices.find((item) => item.date === date) || choices[0];
+function Compare({ result, choices, selected, setDate, onReview }) {
   const { data } = result;
   const allowed = canPost(data, selected);
   return (
     <Box padding="space.200" xcss={comparison}>
       <Stack space="space.150">
-        <Inline alignBlock="center" space="space.100">
-          <Icon glyph="calendar" label="" size="small" />
-          <Heading size="small">What if we hand off earlier?</Heading>
-        </Inline>
-        <Inline space="space.100" shouldWrap>
-          {choices.map((choice) => (
-            <Button
-              key={choice.date}
-              isSelected={choice === selected}
-              onClick={() => setDate(choice.date)}
-            >
-              {calendarDate(choice.date)}
-            </Button>
-          ))}
+        <Inline alignBlock="center" spread="space-between" space="space.100" shouldWrap>
+          <Inline alignBlock="center" space="space.100">
+            <Icon glyph="calendar" label="" size="small" />
+            <Heading size="small">Try an earlier handoff</Heading>
+          </Inline>
+          <Inline space="space.100" shouldWrap>
+            {choices.map((choice) => (
+              <Button
+                key={choice.date}
+                isSelected={choice === selected}
+                onClick={() => setDate(choice.date)}
+              >
+                {calendarDate(choice.date)}
+              </Button>
+            ))}
+          </Inline>
         </Inline>
         <Box role="status">
           <Inline alignBlock="center" space="space.100" shouldWrap>
@@ -105,17 +106,19 @@ function Compare({ result, choices, onReview }) {
             <Lozenge appearance={selected.remaining ? 'warning' : 'success'} isBold>
               {selected.remaining + ' left'}
             </Lozenge>
-            <Text size="small">
+            <Text>
               {selected.remaining
-                ? 'An earlier deadline would still be at risk.'
-                : 'Handoff would meet the checked dates.'}
+                ? selected.remaining === 1
+                  ? 'One deadline would still be at risk.'
+                  : 'Some deadlines would still be at risk.'
+                : 'This date works for all checked deadlines.'}
             </Text>
           </Inline>
         </Box>
         <Inline alignBlock="center" space="space.100" shouldWrap spread="space-between">
           <Text size="small" color="color.text.subtle">
             {allowed
-              ? 'Preview only. Jira dates won’t change.'
+              ? 'Send a comment without changing due dates.'
               : data.canComment === false
                 ? 'You need permission to comment on this issue.'
                 : 'A comment preview isn’t available.'}
@@ -139,7 +142,7 @@ function Evidence({ data }) {
     <Stack space="space.100">
       {rows.length > 0 && (
         <Stack space="space.100">
-          <Heading size="xsmall">Work this issue blocks</Heading>
+          <Heading size="xsmall">Blocked work</Heading>
           <IssueRows items={rows} total={data.conflictCount} evidence />
         </Stack>
       )}
@@ -156,6 +159,7 @@ function Evidence({ data }) {
 
 export function Insight({ check, tools }) {
   const now = useClock();
+  const [selection, setSelection] = useState(null);
   const [review, setReview] = useState(null);
   const [receipt, setReceipt] = useState(null);
   const [pending, setPending] = useState(false);
@@ -165,6 +169,9 @@ export function Insight({ check, tools }) {
   if (!result.ok) return <Problem result={result} retry={check.load} />;
   const { data } = result;
   const choices = phase === 'ready' ? alternatives(result, now) : [];
+  const selected =
+    choices.find((choice) => selection?.result === result && choice.date === selection.date) ||
+    choices[0];
   const due = calendarDate(data.dueDate);
 
   function close() {
@@ -199,15 +206,41 @@ export function Insight({ check, tools }) {
     <Stack space="space.200">
       <Stack space="space.075">
         <Heading size="medium">{result.summary}</Heading>
+        {isText(data.level) || Number.isFinite(data.score) ? (
+          <Inline alignBlock="center" space="space.100" shouldWrap>
+            {['low', 'medium', 'high'].includes(data.level) && (
+              <Lozenge
+                appearance={
+                  data.level === 'high'
+                    ? 'removed'
+                    : data.level === 'medium'
+                      ? 'warning'
+                      : 'default'
+                }
+              >
+                {data.level}
+              </Lozenge>
+            )}
+            {Number.isFinite(data.score) && <Text>Score {data.score}</Text>}
+            {titleOf(data) && <Text maxLines={1}>{titleOf(data)}</Text>}
+          </Inline>
+        ) : null}
         {due && (
           <Text color="color.text.subtle">
             {data.issueKey} · Due {due}
           </Text>
         )}
       </Stack>
+      {selected && !receipt && <Timeline data={data} choices={choices} selected={selected} />}
       <Evidence data={data} />
       {choices.length > 0 && !receipt && (
-        <Compare key={result.asOf} result={result} choices={choices} onReview={setReview} />
+        <Compare
+          result={result}
+          choices={choices}
+          selected={selected}
+          setDate={(date) => setSelection({ result, date })}
+          onReview={setReview}
+        />
       )}
       {receipt?.ok && (
         <Box role="status">

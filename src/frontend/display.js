@@ -103,3 +103,30 @@ export function titleOf(row) {
   const title = row.untrustedText?.title ?? row.title;
   return isText(title) ? title : '';
 }
+
+// The strip is supplemental. Keep the dated list instead of cropping evidence
+// when the comparison won't fit in the seven days ending on the due date.
+export function handoffWeek(data, choices) {
+  if (!choices.length || data.conflicts.length !== data.conflictCount) return [];
+  const last = Date.parse(data.dueDate);
+  const days = Array.from({ length: 7 }, (_, i) => {
+    const date = new Date(last - (6 - i) * 86400000);
+    const iso = date.toISOString().slice(0, 10);
+    return {
+      iso,
+      weekday: date.toLocaleDateString('en-GB', { timeZone: 'UTC', weekday: 'short' }),
+      day: String(date.getUTCDate()),
+      blocked: data.conflicts.some((row) => row.dueDate === iso),
+    };
+  });
+  const landmarks = new Set([data.dueDate, ...choices.map((c) => c.date)]);
+  if (
+    [...landmarks].some((date) => date < days[0].iso) ||
+    data.conflicts.some(
+      (row) =>
+        row.dueDate < days[0].iso || row.dueDate > data.dueDate || landmarks.has(row.dueDate),
+    )
+  )
+    return [];
+  return days;
+}
