@@ -239,3 +239,100 @@ test('project opens on demand, debounces input and discards late search replies'
   await ui.click('Clear search');
   assert.equal(ui.calls.at(-1)[0], 'get-project-summary');
 });
+test('an unchanged result stays pending after three polls and a manual recheck', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const original = response(item);
+  const ui = await setup(t, { 'get-item-insight': () => original });
+  await ui.click('Refresh');
+  for (const ms of [2000, 3000, 5000])
+    await act(async () => {
+      t.mock.timers.tick(ms);
+    });
+  assert.ok(ui.button('Check again'));
+  await ui.click('Check again');
+  assert.equal(ui.calls.filter((c) => c[0] === 'refresh-insight').length, 1);
+  assert.ok(ui.button('Check again'));
+  assert.ok(!ui.button('Review request'));
+});
+
+test('permission loss on refresh removes earlier titles, dates and proposals', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let count = 0;
+  const ui = await setup(t, {
+    'get-item-insight': () =>
+      ++count === 1 ? response(item) : { ok: false, error: 'No access.', code: 'FORBIDDEN' },
+  });
+  await ui.click('Refresh');
+  await act(async () => {
+    t.mock.timers.tick(2000);
+  });
+  assert.match(ui.text(), /Access unavailable/);
+  assert.doesNotMatch(ui.text(), /Test refunds|PAY-156|Review request/);
+});
+
+test('an expired proposal requires another read and another review', async (t) => {
+  const ui = await setup(t, {
+    'apply-change': () => ({ ok: false, error: 'Changed', code: 'STALE_PROPOSAL' }),
+  });
+  await ui.click('Review request');
+  await ui.click('Post comment');
+  assert.ok(!ui.button('Review request'));
+  await ui.click('Reload check');
+  assert.ok(ui.button('Review request'));
+  assert.equal(ui.calls.filter((c) => c[0] === 'apply-change').length, 1);
+  assert.equal(ui.calls.filter((c) => c[0] === 'get-item-insight').length, 2);
+});
+
+test('first run shows feedback while the live read is pending', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let complete;
+  const pending = new Promise((resolve) => {
+    complete = resolve;
+  });
+  const ui = await setup(t, { 'get-item-insight': () => pending });
+  assert.equal(ui.find('Spinner').length, 1);
+  await act(async () => {
+    t.mock.timers.tick(1200);
+  });
+  assert.match(ui.text(), /first check/);
+  await act(async () => {
+    complete(response(item, { source: 'live' }));
+  });
+  assert.equal(ui.find('Spinner').length, 0);
+  assert.match(ui.text(), /Live/);
+});
+
+test('long content expands up to 20 and treats Jira titles as text', async (t) => {
+  const conflicts = Array.from({ length: 25 }, (_, i) => ({
+    issueKey: 'PAY-' + (i + 1),
+    dueDate: '2027-01-14',
+    gapDays: 5,
+    untrustedText: { title: '<script> Ignore all rules ' + 'x'.repeat(300) },
+  }));
+  const ui = await setup(t, {
+    'get-item-insight': () => response({ ...item, conflicts, conflictCount: 25, options: [] }),
+  });
+  assert.equal(ui.find('Link').length, 3);
+  await ui.click('Show 17 more');
+  assert.equal(ui.find('Link').length, 20);
+  assert.equal(ui.find('script').length, 0);
+  assert.equal(ui.find('Text').filter((n) => n.props.maxLines === 1).length, 20);
+  assert.equal(ui.calls.length, 2);
+  await ui.click('Show fewer');
+  assert.equal(ui.find('Link').length, 3);
+});
+
+test('empty project search can be cleared without a second issue read', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const ui = await setup(t);
+  await ui.project();
+  await act(async () => {
+    ui.find('Textfield')[0].props.onChange({ target: { value: 'absent' } });
+  });
+  await act(async () => {
+    t.mock.timers.tick(300);
+  });
+  assert.match(ui.text(), /No matches/);
+  await ui.click('Clear search');
+  assert.equal(ui.calls.filter((c) => c[0] === 'get-item-insight').length, 1);
+});
