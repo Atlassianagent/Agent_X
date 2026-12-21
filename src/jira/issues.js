@@ -2,12 +2,17 @@
  * Jira issue operations for our AI Developer Teammate backend.
  *
  * Increment 1: getAssignedIssues()
+ * Increment 2: getIssueContext()
  */
 
 import { route } from '@forge/api';
 import { requestJiraWithHandling } from './client.js';
-import { mapIssueSummary } from './mappers.js';
-import { validatePagination } from './validation.js';
+import { mapComment, mapIssueDetails, mapIssueSummary } from './mappers.js';
+import {
+  validateCommentPagination,
+  validateIssueKey,
+  validatePagination,
+} from './validation.js';
 
 // Only request the fields we actually return; /rest/api/3/search/jql returns IDs only by default.
 const ASSIGNED_ISSUES_FIELDS = ['summary', 'status', 'priority', 'assignee'];
@@ -76,6 +81,98 @@ export async function getAssignedIssues(options = {}, deps = {}) {
         maxResults,
         isLast: Boolean(response.data?.isLast),
         nextPageToken: response.data?.nextPageToken ?? null,
+      },
+    },
+  };
+}
+
+/**
+ * Fetches full context for a single Jira issue along with one page of comments.
+ * Requests the issue first so invalid/missing/unauthorized keys fail fast without
+ * spending a second API call on comments.
+ *
+ * @param {string} issueKey - Jira issue key (for example, DEV-123).
+ * @param {object} [options={}]
+ * @param {number} [options.maxResults=50] - Maximum number of comments to return (1-100).
+ * @param {number} [options.startAt=0] - Zero-based comment offset for pagination.
+ * @param {object} [deps={}] - Optional dependency overrides for unit tests.
+ * @returns {Promise<{
+ *   ok: true,
+ *   data: {
+ *     issue: object,
+ *     comments: Array<object>,
+ *     pagination: { maxResults: number, startAt: number, total: number, isLast: boolean }
+ *   }
+ * } | { ok: false, error: object }>}
+ */
+export async function getIssueContext(issueKey, options = {}, deps = {}) {
+  const keyResult = validateIssueKey(issueKey);
+  if (!keyResult.ok) {
+    return keyResult;
+  }
+
+  const paginationResult = validateCommentPagination(options);
+  if (!paginationResult.ok) {
+    return paginationResult;
+  }
+
+  const normalizedKey = keyResult.value;
+  const { maxResults, startAt } = paginationResult.value;
+
+  // Keep the comma-separated fields literal inside the route tag so commas are not URL-encoded.
+  const issueResponse = await requestJiraWithHandling(
+    route`/rest/api/3/issue/${normalizedKey}?fields=summary,description,status,priority,assignee,reporter,project,issuetype,created,updated`,
+    {
+      method: 'GET',
+      headers: {
+        Accept: 'application/json',
+      },
+    },
+    deps
+  );
+
+  if (!issueResponse.ok) {
+    return issueResponse;
+  }
+
+  const commentsResponse = await requestJiraWithHandling(
+    route`/rest/api/3/issue/${normalizedKey}/comment?startAt=${startAt}&maxResults=${maxResults}&orderBy=created`,
+    {
+      method: 'GET',
+      headers: {
+        Accept: 'application/json',
+      },
+    },
+    deps
+  );
+
+  if (!commentsResponse.ok) {
+    return commentsResponse;
+  }
+
+  const rawComments = Array.isArray(commentsResponse.data?.comments)
+    ? commentsResponse.data.comments
+    : [];
+  const returnedStartAt = Number.isInteger(commentsResponse.data?.startAt)
+    ? commentsResponse.data.startAt
+    : startAt;
+  const returnedMaxResults = Number.isInteger(commentsResponse.data?.maxResults)
+    ? commentsResponse.data.maxResults
+    : maxResults;
+  const total = Number.isInteger(commentsResponse.data?.total)
+    ? commentsResponse.data.total
+    : rawComments.length;
+
+  return {
+    ok: true,
+    data: {
+      issue: mapIssueDetails(issueResponse.data),
+      comments: rawComments.map(mapComment),
+      pagination: {
+        maxResults: returnedMaxResults,
+        startAt: returnedStartAt,
+        total,
+        isLast: returnedStartAt + rawComments.length >= total,
       },
     },
   };
