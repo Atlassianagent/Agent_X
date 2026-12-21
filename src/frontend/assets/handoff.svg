@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32">
+  <title>Handoff Check</title>
+  <rect width="32" height="32" rx="8" fill="#0C66E4"/>
+  <path d="M6 10h16m-4-4 4 4-4 4" fill="none" stroke="white" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M6 16v2q0 5 5 5h15m-4-4 4 4-4 4" stroke="#B3F5D9" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

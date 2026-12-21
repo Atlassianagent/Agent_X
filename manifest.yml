@@ -1,4 +1,12 @@
 modules:
+  jira:issuePanel:
+    - key: handoff-check
+      title: Handoff Check
+      icon: resource:handoff-assets;handoff.svg
+      render: native
+      resource: handoff-panel
+      # Enable when the shared UI resolver function is registered by backend.
+      # resolver: { function: resolver }
   action:
     - key: fetch-comments
       name: Fetch Comments from an Issue
@@ -83,6 +91,11 @@ modules:
       handler: index.fetchComments
     - key: addCommentToIssue
       handler: index.addComment
+resources:
+  - key: handoff-assets
+    path: src/frontend/assets
+  - key: handoff-panel
+    path: src/frontend/index.jsx
 app:
   runtime:
     name: nodejs26.x

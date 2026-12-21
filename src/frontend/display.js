@@ -74,6 +74,8 @@ export function alternatives(result, now = Date.now()) {
     !calendarDate(data.dueDate) ||
     !isCount(data.conflictCount) ||
     !data.conflictCount ||
+    !Array.isArray(data.conflicts) ||
+    data.conflicts.some((row) => !calendarDate(row?.dueDate) || !isCount(row?.gapDays)) ||
     visibleRows(data.conflicts).length !== Math.min(20, data.conflictCount)
   )
     return [];

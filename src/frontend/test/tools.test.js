@@ -114,7 +114,7 @@ test('only complete, fresh responses with authorized previews can enable posting
     canComment: true,
     dueDate: '2027-01-19',
     conflictCount: 1,
-    conflicts: [{ issueKey: 'PAY-2' }],
+    conflicts: [{ issueKey: 'PAY-2', dueDate: '2027-01-14', gapDays: 5 }],
     options: [null, { date: 'invalid' }, option, option, { ...option, date: '2027-01-20' }],
   };
   assert.deepEqual(alternatives(ok(data), now), [option]);
