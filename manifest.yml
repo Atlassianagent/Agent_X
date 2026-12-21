@@ -31,8 +31,9 @@ modules:
     - key: get-assigned-issues
       name: Get Assigned Issues
       function: getAssignedIssues
-      description: Retrieves a page of Jira issues assigned to the currently logged-in
-        user, returning issue key, summary, status, priority, and assignee.
+      description: Use when the user asks for their own Jira tickets or workload. Lists
+        issues assigned to the current user (key, summary, status, priority,
+        assignee) with token pagination.
       inputs:
         maxResults:
           title: Max Results
@@ -50,10 +51,9 @@ modules:
     - key: get-issue-context
       name: Get Issue Context
       function: getIssueContext
-      description: Retrieves combined development context for a Jira issue, including
-        Jira issue details and comments (plain text and raw ADF) plus related
-        GitHub pull requests and source URLs. Returns partial Jira context if
-        GitHub is unavailable.
+      description: Use when the user wants full context for one Jira issue. Returns
+        compact Jira details/comments, GitHub PRs, Slack discussions, inferred
+        decisions/blockers, and sources. Cached with user permission checks.
       inputs:
         issueKey:
           title: Issue Key
@@ -71,12 +71,19 @@ modules:
           type: integer
           description: Optional zero-based comment offset for pagination (default 0).
           required: false
+        forceRefresh:
+          title: Force Refresh
+          type: boolean
+          description: Optional flag to bypass fresh cache and fetch live data (default
+            false).
+          required: false
       actionVerb: GET
     - key: get-project-issues
       name: Get Project Issues
       function: getProjectIssues
-      description: Retrieves a page of Jira issues belonging to a specific project,
-        returning issue key, summary, status, priority, and assignee.
+      description: Use when the user asks to browse or list issues in a specific Jira
+        project key. Returns key, summary, status, priority, and assignee with
+        token pagination.
       inputs:
         projectKey:
           title: Project Key
@@ -96,6 +103,60 @@ modules:
             the next page.
           required: false
       actionVerb: GET
+    - key: get-related-pull-requests
+      name: Get Related Pull Requests
+      function: getRelatedPullRequests
+      description: Use when the user only needs GitHub pull requests linked to a Jira
+        issue key. Checks Jira access first, then returns normalized PR metadata,
+        status (open/closed/merged), and URLs.
+      inputs:
+        issueKey:
+          title: Issue Key
+          type: string
+          description: The Jira issue key to search for in GitHub PRs (for example,
+            PROJ-123).
+          required: true
+        perPage:
+          title: Per Page
+          type: integer
+          description: Optional maximum number of PRs per search page (1-100, default
+            100).
+          required: false
+      actionVerb: GET
+    - key: get-slack-discussions
+      name: Get Slack Discussions
+      function: getSlackDiscussions
+      description: Use when the user only needs Slack messages mentioning a Jira issue
+        key. Checks Jira access first, then returns messages, authors, channels,
+        permalinks, and keyword signal tags.
+      inputs:
+        issueKey:
+          title: Issue Key
+          type: string
+          description: The Jira issue key to search for in Slack messages (for example,
+            PROJ-123).
+          required: true
+        count:
+          title: Count
+          type: integer
+          description: Optional maximum number of Slack messages per page (1-100,
+            default 20).
+          required: false
+        page:
+          title: Page
+          type: integer
+          description: Optional one-based Slack search result page (default 1).
+          required: false
+      actionVerb: GET
+  rovo:mcp:
+    - key: ai-dev-teammate-mcp
+      name: AI Developer Teammate MCP
+      tools:
+        - get-assigned-issues
+        - get-issue-context
+        - get-project-issues
+        - get-related-pull-requests
+        - get-slack-discussions
   rovo:agent:
     - key: atlassian-hackathon-hello-world-agent
       name: atlassian_hackathon
@@ -149,6 +210,8 @@ modules:
         - get-assigned-issues
         - get-issue-context
         - get-project-issues
+        - get-related-pull-requests
+        - get-slack-discussions
   function:
     - key: fetchComments
       handler: index.fetchComments
@@ -160,17 +223,32 @@ modules:
       handler: index.getIssueContextHandler
     - key: getProjectIssues
       handler: index.getProjectIssuesHandler
+    - key: getRelatedPullRequests
+      handler: index.getRelatedPullRequestsHandler
+    - key: getSlackDiscussions
+      handler: index.getSlackDiscussionsHandler
 app:
   runtime:
     name: nodejs26.x
     memoryMB: 256
     architecture: arm64
   id: ari:cloud:ecosystem::app/20a079c7-e19c-4894-a862-acef2efc6c3b
+  rovo:
+    tag: devmate
+    description: Jira, GitHub, and Slack development context for Jira issues
+    keywords:
+      - jira
+      - github
+      - slack
+      - prs
+      - context
 permissions:
   scopes:
     - write:jira-work
     - read:jira-work
+    - storage:app
   external:
     fetch:
       backend:
         - address: api.github.com
+        - address: slack.com

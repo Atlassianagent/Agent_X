@@ -3,7 +3,11 @@ import {
   getAssignedIssues,
   getProjectIssues,
 } from './jira/issues.js';
-import { getIssueContext } from './context/getIssueContext.js';
+import { validateIssueKey } from './jira/validation.js';
+import { getGitHubContext } from './github/context.js';
+import { GitHubIntegrationError } from './github/client.js';
+import { getSlackDiscussions } from './slack/discussions.js';
+import { getCachedIssueContext, verifyIssueAccess } from './storage/cache.js';
 
 const addJiraCommentInternal = async (issueId, commentText) => {
   try {
@@ -110,6 +114,48 @@ function buildCommentOptions(payload) {
     options.startAt = input.startAt;
   }
 
+  if (typeof input.forceRefresh === 'boolean') {
+    options.forceRefresh = input.forceRefresh;
+  }
+
+  return options;
+}
+
+/**
+ * Extracts optional pagination inputs for GitHub pull request lookup.
+ *
+ * @param {object | null | undefined} payload
+ * @returns {{ perPage?: number }}
+ */
+function buildGitHubOptions(payload) {
+  const input = payload ?? {};
+  const options = {};
+
+  if (hasInput(input.perPage)) {
+    options.perPage = input.perPage;
+  }
+
+  return options;
+}
+
+/**
+ * Extracts optional pagination inputs for Slack discussion lookup.
+ *
+ * @param {object | null | undefined} payload
+ * @returns {{ count?: number, page?: number }}
+ */
+function buildSlackOptions(payload) {
+  const input = payload ?? {};
+  const options = {};
+
+  if (hasInput(input.count)) {
+    options.count = input.count;
+  }
+
+  if (hasInput(input.page)) {
+    options.page = input.page;
+  }
+
   return options;
 }
 
@@ -123,11 +169,12 @@ export async function getAssignedIssuesHandler(payload = {}, _context = {}, deps
 
 /**
  * Rovo action handler for `get-issue-context`.
- * Delegates to the central Context Engine (Jira issue/comments + related GitHub PRs).
+ * Uses read-through KVS caching backed by the central Context Engine and
+ * verifies the requesting user's Jira issue permission on every read.
  */
 export async function getIssueContextHandler(payload = {}, _context = {}, deps = {}) {
   const input = payload ?? {};
-  return getIssueContext(input.issueKey, buildCommentOptions(input), deps);
+  return getCachedIssueContext(input.issueKey, buildCommentOptions(input), deps);
 }
 
 /**
@@ -137,4 +184,71 @@ export async function getIssueContextHandler(payload = {}, _context = {}, deps =
 export async function getProjectIssuesHandler(payload = {}, _context = {}, deps = {}) {
   const input = payload ?? {};
   return getProjectIssues(input.projectKey, buildSearchOptions(input), deps);
+}
+
+/**
+ * Rovo action handler for `get-related-pull-requests`.
+ * Verifies the requesting user's Jira access to issueKey before calling GitHub.
+ */
+export async function getRelatedPullRequestsHandler(payload = {}, _context = {}, deps = {}) {
+  const input = payload ?? {};
+  const keyResult = validateIssueKey(input.issueKey);
+  if (!keyResult.ok) {
+    return keyResult;
+  }
+
+  const accessResult = await verifyIssueAccess(keyResult.value, deps);
+  if (!accessResult.ok) {
+    return accessResult;
+  }
+
+  const fetchGitHub = deps.getGitHubContext || getGitHubContext;
+  try {
+    const context = await fetchGitHub(keyResult.value, buildGitHubOptions(input), deps);
+    return {
+      ok: true,
+      data: context,
+    };
+  } catch (error) {
+    if (error instanceof GitHubIntegrationError) {
+      return {
+        ok: false,
+        error: {
+          code: error.code,
+          status: error.status,
+          message: error.message,
+          ...(error.retryAfter !== undefined ? { retryAfter: error.retryAfter } : {}),
+        },
+      };
+    }
+
+    return {
+      ok: false,
+      error: {
+        code: 'GITHUB_ERROR',
+        status: 500,
+        message: error instanceof Error ? error.message : 'Failed to retrieve GitHub PRs.',
+      },
+    };
+  }
+}
+
+/**
+ * Rovo action handler for `get-slack-discussions`.
+ * Verifies the requesting user's Jira access to issueKey before calling Slack.
+ */
+export async function getSlackDiscussionsHandler(payload = {}, _context = {}, deps = {}) {
+  const input = payload ?? {};
+  const keyResult = validateIssueKey(input.issueKey);
+  if (!keyResult.ok) {
+    return keyResult;
+  }
+
+  const accessResult = await verifyIssueAccess(keyResult.value, deps);
+  if (!accessResult.ok) {
+    return accessResult;
+  }
+
+  const fetchSlack = deps.getSlackDiscussions || getSlackDiscussions;
+  return fetchSlack(keyResult.value, buildSlackOptions(input), deps);
 }
