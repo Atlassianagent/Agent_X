@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { getGitHubContext } from '../src/github/context.js';
 import { GitHubIntegrationError } from '../src/github/client.js';
 
+process.env.GITHUB_ORG = 'acme';
+
 const FIXED_TIMESTAMP = '2026-12-21T18:00:00.000Z';
 
 function createMockResponse({ ok, status, body, headers = {} }) {

@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { getRelatedPRs } from '../src/github/pullRequests.js';
 import { GitHubIntegrationError } from '../src/github/client.js';
 
+process.env.GITHUB_ORG = 'acme';
+
 function createMockResponse({ ok, status, body, headers = {} }) {
   return {
     ok,
@@ -106,7 +108,7 @@ test('getRelatedPRs returns normalized matching PRs and resolves merged status f
   assert.equal(calls.length, 2);
   assert.equal(
     calls[0].url,
-    'https://api.github.com/search/issues?q=%22ABC-104%22%20is%3Apr&per_page=100&page=1'
+    'https://api.github.com/search/issues?q=%22ABC-104%22%20is%3Apr%20org%3Aacme&per_page=100&page=1'
   );
   assert.equal(calls[0].options.method, 'GET');
   assert.equal(calls[0].options.headers.Authorization, 'Bearer test-token');
@@ -189,7 +191,7 @@ test('getRelatedPRs follows pagination via Link header', async () => {
           items: [makeSearchItem({ number: 1, title: 'PR on page 1' })],
         },
         headers: {
-          Link: '<https://api.github.com/search/issues?q=%22ABC-104%22%20is%3Apr&per_page=1&page=2>; rel="next"',
+          Link: '<https://api.github.com/search/issues?q=%22ABC-104%22%20is%3Apr%20org%3Aacme&per_page=1&page=2>; rel="next"',
         },
       });
     }
@@ -202,7 +204,7 @@ test('getRelatedPRs follows pagination via Link header', async () => {
         items: [makeSearchItem({ number: 2, title: 'PR on page 2' })],
       },
       headers: {
-        Link: '<https://api.github.com/search/issues?q=%22ABC-104%22%20is%3Apr&per_page=1&page=1>; rel="prev"',
+        Link: '<https://api.github.com/search/issues?q=%22ABC-104%22%20is%3Apr%20org%3Aacme&per_page=1&page=1>; rel="prev"',
       },
     });
   };
@@ -214,8 +216,8 @@ test('getRelatedPRs follows pagination via Link header', async () => {
   );
 
   assert.deepEqual(urls, [
-    'https://api.github.com/search/issues?q=%22ABC-104%22%20is%3Apr&per_page=1&page=1',
-    'https://api.github.com/search/issues?q=%22ABC-104%22%20is%3Apr&per_page=1&page=2',
+    'https://api.github.com/search/issues?q=%22ABC-104%22%20is%3Apr%20org%3Aacme&per_page=1&page=1',
+    'https://api.github.com/search/issues?q=%22ABC-104%22%20is%3Apr%20org%3Aacme&per_page=1&page=2',
   ]);
   assert.equal(result.length, 2);
   assert.deepEqual(
@@ -415,4 +417,19 @@ test('getRelatedPRs maps 422 validation errors and network failures', async () =
       error.code === 'NETWORK_ERROR' &&
       error.status === 500
   );
+});
+
+test('getRelatedPRs refuses to search all of GitHub when GITHUB_ORG is missing or malformed', async () => {
+  let calls = 0;
+  const mockFetch = async () => {
+    calls += 1;
+  };
+
+  for (const org of ['', '  ', 'acme is:public']) {
+    await assert.rejects(
+      () => getRelatedPRs('ABC-104', {}, { fetch: mockFetch, token: 'test-token', org }),
+      (error) => error.code === 'MISSING_ORG'
+    );
+  }
+  assert.equal(calls, 0);
 });
