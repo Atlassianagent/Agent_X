@@ -69,9 +69,9 @@ async function setup(t, overrides = {}, issueKey = key) {
 }
 test('one combined read loads the artwork and attributed evidence, filters stay local', async (t) => {
   const ui = await setup(t);
-  assert.equal(ui.find('Image').length, 1);
+  assert.equal(ui.find('Image').length, 4); // banner artwork and one icon per source
   assert.match(ui.find('Image')[0].props.src, /^data:image\/svg\+xml/);
-  assert.equal(ui.find('Image')[0].props.alt, '');
+  assert.ok(ui.find('Image').every((image) => image.props.alt === ''));
   assert.match(ui.text(), /Payment webhook drops events/);
   assert.match(ui.text(), /Possible decision/);
   assert.match(ui.text(), /Possible blocker/);
@@ -131,6 +131,23 @@ test('embedded instructions in the team injection fixture are inert', async (t) 
   assert.equal(ui.find('TextArea')[0].props.value, '');
   await ui.click('Cancel');
   assert.equal(ui.calls.length, 1);
+});
+test('a Jira and GitHub mismatch shows both sides and drafts a comment without sending it', async (t) => {
+  const ui = await setup(t, {}, 'CLSD-4');
+  assert.match(ui.text(), /Jira and GitHub disagree/);
+  assert.match(ui.text(), /Jira says/);
+  assert.match(ui.text(), /GitHub says/);
+  assert.match(ui.text(), /payments-api #43/);
+  assert.match(ui.text(), /Either the status is out of date or work remains/);
+  await ui.click('Draft a comment');
+  assert.match(ui.find('TextArea')[0].props.value, /payments-api #43 is merged, but this issue is still "Open"/);
+  assert.deepEqual(ui.calls, [['get-issue-context', { issueKey: 'CLSD-4' }]]);
+});
+test('no mismatch means no warning and an empty comment', async (t) => {
+  const ui = await setup(t);
+  assert.doesNotMatch(ui.text(), /disagree/);
+  await ui.click('Add comment');
+  assert.equal(ui.find('TextArea')[0].props.value, '');
 });
 test('no issue key makes no calls', async (t) => {
   const ui = await setup(t, {}, '');
