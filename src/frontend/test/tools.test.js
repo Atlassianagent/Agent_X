@@ -1,127 +1,156 @@
-import test from 'node:test';
+import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createTools } from '../tools.js';
-import { alternatives, calendarDate, canPost, freshness, visibleRows } from '../display.js';
+import { createTools, isIssue } from '../tools.js';
+import { freshness, signalGroups, linkFor, unavailable } from '../display.js';
+import { makePanelHandlers } from '../bindings.js';
+import { handler } from '../resolver.js';
+import * as team from '../../../tests/agent-harness/index.js';
+import * as backend from '../../index.js';
 
-const now = Date.parse('2026-12-21T12:00:00Z');
-const ok = (data) => ({
-  ok: true,
-  data,
-  source: 'live',
-  summary: 'Checked',
-  partial: false,
-  asOf: new Date(now).toISOString(),
+const context = { accountId: 'viewer', extension: { issue: { key: 'CLSD-1' } } };
+const handlers = makePanelHandlers(team, {}, async () => {});
+test('all six action keys match the DevMate harness', async () => {
+  for (const [name, payload] of [
+    ['get-issue-context', { issueKey: 'CLSD-1' }],
+    ['get-related-pull-requests', { issueKey: 'CLSD-1' }],
+    ['get-slack-discussions', { issueKey: 'CLSD-1' }],
+    ['get-assigned-issues', {}],
+    ['get-project-issues', { projectKey: 'CLSD' }],
+    ['add-comment', { issueId: 'CLSD-1', comment: 'Reviewed' }],
+  ])
+    assert.equal((await handlers[name]({ payload, context })).ok, true, name);
 });
-
-test('all six tools use the shared resolver names and send only contract inputs', async () => {
-  const calls = [];
-  const data = [
-    { projectKey: 'PAY', issueKey: 'PAY-1' },
-    { issueKey: 'PAY-1', level: 'high', reasons: ['Due soon'] },
-    { projectKey: 'PAY', counts: {}, top: [] },
-    { items: [], total: 0 },
-    { queued: true, scope: 'item' },
-    { queued: true, scope: 'project' },
-    { issueKey: 'PAY-1', changed: ['comment'], auditId: 'a', commentId: 'c' },
-  ];
-  const tools = createTools(async (...args) => {
-    calls.push(args);
-    return ok(data.shift());
-  });
-  assert.ok((await tools.context()).ok);
-  assert.ok((await tools.insight('PAY-1')).ok);
-  assert.ok((await tools.project('PAY')).ok);
-  assert.ok((await tools.search('PAY', '  code  ')).ok);
-  assert.ok((await tools.refresh('PAY', 'PAY-1')).ok);
-  assert.ok((await tools.refresh('PAY')).ok);
-  assert.ok((await tools.post('PAY-1', 'token')).ok);
-  assert.deepEqual(calls, [
-    ['get-context'],
-    ['get-item-insight', { issueKey: 'PAY-1' }],
-    ['get-project-summary', { projectKey: 'PAY' }],
-    ['search-items', { projectKey: 'PAY', query: 'code', limit: 20 }],
-    ['refresh-insight', { projectKey: 'PAY', issueKey: 'PAY-1' }],
-    ['refresh-insight', { projectKey: 'PAY' }],
-    ['apply-change', { issueKey: 'PAY-1', proposalId: 'token' }],
-  ]);
-});
-
-test('reject missing context, cross-issue reads, malformed lists and incomplete receipts', async () => {
-  const tools = createTools(async () => ok({ issueKey: 'PAY-2' }));
-  assert.equal((await tools.context()).ok, false);
-  assert.equal((await tools.insight('PAY-1')).ok, false);
-  assert.equal((await tools.project('PAY')).ok, false);
-  assert.equal((await tools.search('PAY', 'x')).ok, false);
-  assert.equal((await tools.refresh('PAY')).ok, false);
-  assert.equal((await tools.post('PAY-2', 'token')).ok, false);
-  assert.equal((await createTools(async () => ok({ issueKey: null })).context()).code, 'NO_ISSUE');
-});
-
-test('keep safe handled errors but hide exceptions and internal transport details', async () => {
-  const message = 'Choose another project.';
-  assert.equal(
-    (await createTools(async () => ({ ok: false, error: message })).context()).error,
-    message,
-  );
-  for (const invoke of [
-    async () => {
-      throw Error('private');
+test('the real resolver rejects a mismatched issue before any network access', async () => {
+  const result = await handler(
+    {
+      call: { functionKey: 'add-comment', payload: { issueId: 'CLSD-2', comment: 'wrong target' } },
+      context,
     },
-    async () => ({ ok: false, error: { message: 'private' } }),
-    async () => null,
+    { principal: { accountId: 'viewer' } },
+  );
+  assert.equal(result.error.code, 'FORBIDDEN');
+});
+test('ignore client identity and restrict both issue and project', async () => {
+  const calls = [];
+  const fake = { getAssignedIssuesHandler: (p) => calls.push(p) };
+  const bound = makePanelHandlers(fake, {}, null);
+  const payload = {
+    accountId: 'other',
+    issueKey: 'CLSD-2',
+    projectKey: 'OTHER',
+    maxResults: 1000,
+    nextPageToken: 'abc',
+  };
+  for (const key of [
+    'get-issue-context',
+    'get-project-issues',
+    'get-related-pull-requests',
+    'get-slack-discussions',
   ]) {
-    const result = await createTools(invoke).context();
-    assert.equal(result.ok, false);
-    assert.doesNotMatch(result.error, /private/);
+    const answer = await bound[key]({ payload, context });
+    assert.equal(answer.error.code, 'FORBIDDEN');
   }
+  await bound['get-assigned-issues']({ payload, context });
+  assert.deepEqual(calls, [{ maxResults: 20, nextPageToken: 'abc' }]);
 });
 
-test('a hanging write times out without replay', async () => {
+test('real backend action and context engine isolate cached replies and honor forceRefresh', async () => {
+  let reads = 0,
+    access = 0;
+  const db = new Map();
+  const store = { get: (k) => db.get(k), set: (k, v) => db.set(k, v), delete: (k) => db.delete(k) };
+  const calls = {
+    getIssueContextHandler: (p, c, deps) =>
+      backend.getIssueContextHandler(p, c, {
+        ...deps,
+        checkIssueAccess: async () => {
+          access++;
+          return { ok: true };
+        },
+        getJiraIssueContext: async () => {
+          reads++;
+          return {
+            ok: true,
+            data: { issue: { key: 'CLSD-1', summary: 'A', status: 'Open' }, comments: [] },
+          };
+        },
+        getGitHubContext: async () => ({ pullRequests: [] }),
+        getSlackDiscussions: async () => ({ ok: true, data: { discussions: [] } }),
+      }),
+    addComment: (p, c) =>
+      backend.addComment(p, c, {
+        requestJira: async () => ({ ok: true, status: 201, json: async () => ({ id: '123' }) }),
+      }),
+  };
+  const { invalidateIssueContextCache } = await import('../../storage/cache.js');
+  const bridge = makePanelHandlers(calls, store, invalidateIssueContextCache);
+  const client = (accountId) =>
+    createTools((key, payload) => bridge[key]({ payload, context: { ...context, accountId } }));
+  const a = client('a'),
+    b = client('b');
+  assert.equal((await a.issue('CLSD-1')).data.metadata.cache.hit, false);
+  assert.equal((await a.issue('CLSD-1')).data.metadata.cache.hit, true);
+  assert.equal((await b.issue('CLSD-1')).data.metadata.cache.hit, false);
+  assert.equal((await a.issue('CLSD-1', true)).data.metadata.cache.hit, false);
+  assert.equal(reads, 3);
+  assert.equal(access, 4);
+  assert.equal((await a.post('CLSD-1', 'Confirmed')).ok, true);
+  assert.equal((await a.issue('CLSD-1')).data.metadata.cache.hit, false);
+  assert.equal((await b.issue('CLSD-1')).data.metadata.cache.hit, true);
+});
+test('reject malformed keys, mismatched replies and unconfirmed writes', async () => {
+  assert.equal(isIssue('A_1-4'), true);
+  const tools = createTools(async () => ({ ok: true, data: { issueKey: 'CLSD-1' } }));
+  assert.equal((await tools.issue('../bad')).ok, false);
+  assert.equal((await tools.issue('CLSD-1')).ok, false);
+  assert.equal((await tools.post('CLSD-1', '  ')).ok, false);
+  assert.equal((await tools.post('CLSD-1', 'text')).ok, false);
+  assert.equal((await tools.list('CLSD')).ok, false);
+});
+test('no raw transport error or automatic write retry', async () => {
   let calls = 0;
-  const tools = createTools(() => {
+  const tools = createTools(async () => {
     calls++;
     return new Promise(() => {});
-  }, 10);
-  assert.equal((await tools.post('PAY-1', 'token')).ok, false);
+  }, 5);
+  assert.equal((await tools.post('CLSD-1', 'text')).ok, false);
   assert.equal(calls, 1);
+  const bad = await createTools(async () => {
+    throw Error('sensitive');
+  }).issue('CLSD-1');
+  assert.doesNotMatch(bad.error, /sensitive/);
 });
-
-test('calendar dates do not shift across timezones or roll invalid dates', () => {
-  assert.equal(calendarDate('2027-01-13'), '13 Jan 2027');
-  assert.equal(calendarDate('2027-02-29'), '');
-  assert.equal(calendarDate('invalid'), '');
+test('only direct first-party source links are clickable', () => {
+  for (const url of [
+    'javascript:alert(0)',
+    'https://github.com.attacker.tld/x/y/pull/5',
+    'https://github.com/x/y/settings',
+    'http://github.com/a/b/pull/42',
+    'https://a@github.com/a/b/pull/42',
+  ])
+    assert.equal(linkFor('github', url), '');
+  assert.ok(linkFor('slack', 'https://example.slack.com/archives/C1/p1'));
+  assert.ok(linkFor('github', 'https://github.com/a/b/pull/42'));
+  assert.equal(linkFor('slack', 'https://fakeslack.com/archives/x/y'), '');
 });
-
-test('mark stale after 24 hours, or on unverifiable timestamps', () => {
-  const result = ok({});
-  assert.equal(freshness(result, now + 86400000).stale, false);
-  assert.equal(freshness(result, now + 86400001).stale, true);
-  for (const asOf of [null, '', '2027-02-31T12:00:00Z', '2027-01-04T10:00:00Z'])
-    assert.equal(freshness({ ...result, asOf }, now).stale, true);
-});
-
-test('respect ranking, deduplicate, and cap visible evidence at twenty', () => {
-  const rows = Array.from({ length: 25 }, (_, i) => ({ issueKey: 'PAY-' + (i + 1) }));
-  assert.deepEqual(
-    visibleRows([null, { issueKey: '../../x' }, rows[0], ...rows]),
-    rows.slice(0, 20),
+test('stale responses and unavailable integrations are explicit', () => {
+  const now = Date.now();
+  for (const meta of [
+    { asOf: 'x' },
+    { asOf: new Date(now - 86400001).toISOString() },
+    { asOf: new Date(now).toISOString(), cache: { stale: true } },
+  ])
+    assert.equal(freshness(meta, now).stale, true);
+  assert.equal(unavailable({ integrationStatus: { slack: { ok: false } } }, 'slack'), true);
+  assert.equal(
+    unavailable({ warnings: ['GitHub context unavailable: rate limit'] }, 'github'),
+    true,
   );
+  assert.equal(unavailable({ missingInformation: ['github_pull_requests'] }, 'github'), false);
 });
-
-test('only complete, fresh responses with authorized previews can enable posting', () => {
-  const option = { date: '2027-01-13', remaining: 0, proposalId: 'p', preview: 'Request' };
-  const data = {
-    canComment: true,
-    dueDate: '2027-01-19',
-    conflictCount: 1,
-    conflicts: [{ issueKey: 'PAY-2', dueDate: '2027-01-14', gapDays: 5 }],
-    options: [null, { date: 'invalid' }, option, option, { ...option, date: '2027-01-20' }],
-  };
-  assert.deepEqual(alternatives(ok(data), now), [option]);
-  assert.deepEqual(alternatives(ok(data), now + 86400001), []);
-  assert.deepEqual(alternatives({ ...ok(data), partial: true }, now), []);
-  assert.deepEqual(alternatives(ok({ ...data, conflicts: [] }), now), []);
-  assert.equal(canPost(data, option), true);
-  assert.equal(canPost(data, { ...option, preview: '' }), false);
-  assert.equal(canPost({ ...data, canComment: false }, option), false);
+test('one Slack message can carry both signal labels', () => {
+  const signal = { sourceId: 'slack:1', statement: 'We decided to wait' };
+  const groups = signalGroups({ technicalDecisions: [signal], potentialBlockers: [signal] });
+  assert.equal(groups.length, 1);
+  assert.equal(groups[0].labels.size, 2);
 });

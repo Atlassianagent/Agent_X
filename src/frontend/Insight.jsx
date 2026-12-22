@@ -1,303 +1,133 @@
-import React, { useRef, useState } from 'react';
-import {
-  Box,
-  Button,
-  Heading,
-  Icon,
-  Inline,
-  Lozenge,
-  Modal,
-  ModalBody,
-  ModalFooter,
-  ModalHeader,
-  ModalTitle,
-  ModalTransition,
-  SectionMessage,
-  Stack,
-  Text,
-  xcss,
-} from '@forge/react';
-import { accessLost, alternatives, calendarDate, canPost, isText, visibleRows } from './display.js';
-import { Timeline } from './Timeline.jsx';
-import { IssueRows } from './IssueRows.jsx';
-import { CheckStatus, Loading, Problem, useClock } from './Status.jsx';
+import React, { useState } from 'react';
+import { Box, Button, Heading, Inline, SectionMessage, Stack, Text, xcss } from '@forge/react';
+import { isText, freshness, rows, unavailable } from './display.js';
+import { Signals, Evidence } from './Evidence.jsx';
+import { Comment } from './Comment.jsx';
+import { useClock } from './Status.jsx';
 
-const comparison = xcss({
-  backgroundColor: 'color.background.accent.blue.subtlest',
-  borderRadius: 'radius.large',
-});
-const preview = xcss({
-  backgroundColor: 'color.background.neutral',
+const card = {
+  flexGrow: 1,
+  width: '0px',
+  minWidth: '0px',
   borderRadius: 'radius.medium',
-});
-const hints = {
-  NO_LINKS:
-    'Link an open issue using “blocks” and set a due date on each issue. Refresh here to compare their deadlines.',
-  MISSING_DUE_DATE: 'Set the missing due date in Jira, then refresh this check.',
-  UNSUPPORTED_LINKS:
-    'This check needs a supported “blocks” relationship. Check issue linking with your Jira admin.',
-  COMPLETED: 'This issue is complete. Open an active issue to check its handoff.',
-  CLEAR:
-    'We compared deadlines for directly blocked issues you can see. Closed issues are excluded.',
-  NO_FUTURE_DATE:
-    'The affected deadlines are too close for an earlier handoff. Agree on a revised plan with the team.',
+  alignSelf: 'stretch',
 };
+const jira = xcss({ ...card, backgroundColor: 'color.background.accent.blue.subtlest' });
+const github = xcss({ ...card, backgroundColor: 'color.background.accent.purple.subtlest' });
+const slack = xcss({ ...card, backgroundColor: 'color.background.accent.teal.subtlest' });
 
-function Review({ issueKey, option, pending, close, confirm }) {
+function Source({ name, style, count, unit, missing = false }) {
   return (
-    <ModalTransition>
-      {option && (
-        <Modal width="small" onClose={close}>
-          <ModalHeader>
-            <ModalTitle>Post a comment on {issueKey}?</ModalTitle>
-          </ModalHeader>
-          <ModalBody>
-            <Stack space="space.150">
-              <Text>
-                People who can read {issueKey} may see this request. The due date and status will
-                stay the same.
-              </Text>
-              <Box padding="space.200" xcss={preview}>
-                <Text>{option.preview}</Text>
-              </Box>
-            </Stack>
-          </ModalBody>
-          <ModalFooter>
-            <Button autoFocus onClick={close} isDisabled={pending}>
-              Cancel
-            </Button>
-            <Button appearance="primary" onClick={confirm} isDisabled={pending}>
-              {pending ? 'Posting…' : 'Post comment'}
-            </Button>
-          </ModalFooter>
-        </Modal>
-      )}
-    </ModalTransition>
-  );
-}
-
-function Compare({ result, choices, selected, setDate, onReview }) {
-  const { data } = result;
-  const allowed = canPost(data, selected);
-  return (
-    <Box padding="space.200" xcss={comparison}>
-      <Stack space="space.150">
-        <Inline alignBlock="center" spread="space-between" space="space.100" shouldWrap>
-          <Inline alignBlock="center" space="space.100">
-            <Icon glyph="calendar" label="" size="small" />
-            <Heading size="small">Try an earlier handoff</Heading>
-          </Inline>
-          <Inline space="space.100" shouldWrap>
-            {choices.map((choice) => (
-              <Button
-                key={choice.date}
-                isSelected={choice === selected}
-                onClick={() => setDate(choice.date)}
-              >
-                {calendarDate(choice.date)}
-              </Button>
-            ))}
-          </Inline>
-        </Inline>
-        <Box role="status">
-          <Inline alignBlock="center" space="space.100" shouldWrap>
-            <Lozenge appearance="warning">
-              {data.conflictCount + (data.conflictCount === 1 ? ' conflict now' : ' conflicts now')}
-            </Lozenge>
-            <Icon glyph="arrow-right" label="would become" size="small" />
-            <Lozenge appearance={selected.remaining ? 'warning' : 'success'} isBold>
-              {selected.remaining + ' left'}
-            </Lozenge>
-            <Text>
-              {selected.remaining
-                ? selected.remaining === 1
-                  ? 'One deadline would still be at risk.'
-                  : 'Some deadlines would still be at risk.'
-                : 'This date works for all checked deadlines.'}
-            </Text>
-          </Inline>
-        </Box>
-        <Inline alignBlock="center" space="space.100" shouldWrap spread="space-between">
-          <Text size="small" color="color.text.subtle">
-            {allowed
-              ? 'Send a comment without changing due dates.'
-              : data.canComment === false
-                ? 'You need permission to comment on this issue.'
-                : 'A comment preview isn’t available.'}
-          </Text>
-          {allowed && (
-            <Button appearance="primary" iconBefore="comment" onClick={() => onReview(selected)}>
-              Review request
-            </Button>
-          )}
-        </Inline>
+    <Box xcss={style} padding="space.150">
+      <Stack space="space.050">
+        <Text size="small" color="color.text.subtle" weight="medium">
+          {name}
+        </Text>
+        <Text weight="bold">
+          {missing ? 'Unavailable' : count + ' ' + unit + (count === 1 ? '' : 's')}
+        </Text>
       </Stack>
     </Box>
   );
 }
 
-function Evidence({ data, openProject }) {
-  const rows = visibleRows(data.conflicts);
-  const reasons = Array.isArray(data.reasons) ? data.reasons.filter(isText).slice(0, 20) : [];
-  const hint = Object.hasOwn(hints, data.reasonCode) ? hints[data.reasonCode] : null;
-  const guide = !rows.length && hint && data.reasonCode !== 'NO_FUTURE_DATE';
-  return (
-    <Stack space="space.100">
-      {rows.length > 0 && (
-        <Stack space="space.100">
-          <Heading size="xsmall">Blocked work</Heading>
-          <IssueRows items={rows} total={data.conflictCount} evidence />
-        </Stack>
-      )}
-      {reasons.map((reason, i) => (
-        <Text key={i}>{reason}</Text>
-      ))}
-      {guide ? (
-        <Box padding="space.200" xcss={comparison}>
-          <Stack space="space.150" alignInline="start">
-            <Heading size="small">
-              {data.reasonCode === 'CLEAR' ? 'What we checked' : 'Next step'}
-            </Heading>
-            <Text>{hint}</Text>
-            <Button appearance="primary" onClick={openProject}>
-              Check project
-            </Button>
-          </Stack>
-        </Box>
-      ) : (
-        hint && <Text color="color.text.subtle">{hint}</Text>
-      )}
-      {!rows.length && !hint && !reasons.length && (
-        <Text color="color.text.subtle">No linked deadlines were returned for comparison.</Text>
-      )}
-    </Stack>
-  );
-}
-
-export function Insight({ check, tools, openProject, onAccessLost }) {
-  const now = useClock();
-  const [selection, setSelection] = useState(null);
-  const [review, setReview] = useState(null);
-  const [receipt, setReceipt] = useState(null);
-  const [pending, setPending] = useState(false);
-  const submitting = useRef(false);
-  const { result, phase } = check;
-  if (!result) return <Loading />;
-  if (!result.ok) return <Problem result={result} retry={check.load} />;
+export function Insight({ tools, check, onAccessLost }) {
+  const { result, pending, load } = check;
   const { data } = result;
-  const choices = phase === 'ready' ? alternatives(result, now) : [];
-  const selected =
-    choices.find((choice) => selection?.result === result && choice.date === selection.date) ||
-    choices[0];
-  const due = calendarDate(data.dueDate);
-
-  function close() {
-    if (!submitting.current) setReview(null);
-  }
-  async function confirm() {
-    if (submitting.current || !review || receipt) return;
-    // Recheck at click time, including when a dialog has sat open overnight.
-    if (!alternatives(result).includes(review) || !canPost(data, review)) {
-      setReview(null);
-      setReceipt({ ok: false, code: 'EXPIRED' });
-      return;
-    }
-    submitting.current = true;
-    setPending(true);
-    const answer = await tools.post(data.issueKey, review.proposalId);
-    if (accessLost(answer)) onAccessLost();
-    setReceipt(answer);
-    setReview(null);
-    setPending(false);
-    submitting.current = false;
-  }
-  const expired = ['EXPIRED', 'STALE_PROPOSAL', 'PROPOSAL_EXPIRED'].includes(receipt?.code);
-  if (accessLost(receipt))
-    return (
-      <SectionMessage appearance="warning" title="Request unavailable">
-        <Text>Check your Jira permissions and reopen this issue.</Text>
-      </SectionMessage>
-    );
-
+  const { issue, metadata } = data;
+  const now = useClock();
+  const [exact, setExact] = useState(false);
+  const [details, setDetails] = useState(false);
+  const time = freshness(metadata, now);
+  const missing = ['GitHub', 'Slack'].filter((name) => unavailable(metadata, name.toLowerCase()));
+  const discussion = rows(data.discussions);
+  const description = isText(issue.description)
+    ? issue.description
+    : 'No description yet. Ask the reporter for more context.';
+  const comments = Number.isInteger(issue.commentCount)
+    ? issue.commentCount
+    : discussion.filter((d) => d.source === 'jira').length;
+  const refresh = () => load(true);
   return (
     <Stack space="space.200">
-      <Stack space="space.075">
-        <Heading size="medium">{result.summary}</Heading>
-        {isText(data.level) || Number.isFinite(data.score) ? (
-          <Inline alignBlock="center" space="space.100" shouldWrap>
-            {['low', 'medium', 'high'].includes(data.level) && (
-              <Lozenge
-                appearance={
-                  data.level === 'high'
-                    ? 'removed'
-                    : data.level === 'medium'
-                      ? 'warning'
-                      : 'default'
-                }
-              >
-                {data.level}
-              </Lozenge>
+      <Stack space="space.100">
+        <Inline alignBlock="center" spread="space-between" space="space.100" shouldWrap>
+          <Heading size="medium">Issue brief</Heading>
+          <Inline space="space.100" alignBlock="center" shouldWrap>
+            <Text color="color.text.subtle" size="small">
+              {time.label}
+            </Text>
+            {time.exact && (
+              <Button appearance="subtle" spacing="compact" onClick={() => setExact(!exact)}>
+                {exact ? 'Hide time' : 'Show time'}
+              </Button>
             )}
-            {Number.isFinite(data.score) && <Text>Score {data.score}</Text>}
+            <Button iconBefore="refresh" spacing="compact" isDisabled={pending} onClick={refresh}>
+              {pending ? 'Refreshing…' : 'Refresh'}
+            </Button>
           </Inline>
-        ) : null}
-        {due && (
-          <Text color="color.text.subtle">
-            {data.issueKey} · Due {due}
-          </Text>
+        </Inline>
+        {exact && <Text size="small">{time.exact}</Text>}
+        {check.failedRefresh && (
+          <SectionMessage appearance="warning" title="Refresh failed">
+            <Text>Showing the previous snapshot. Refresh to try again.</Text>
+          </SectionMessage>
+        )}
+        <Text>
+          {!details && description.length > 200 ? description.slice(0, 200) + '…' : description}
+        </Text>
+        {description.length > 200 && (
+          <Button appearance="subtle" spacing="compact" onClick={() => setDetails(!details)}>
+            {details ? 'Collapse description' : 'Read description'}
+          </Button>
         )}
       </Stack>
-      {selected && !receipt && <Timeline data={data} choices={choices} selected={selected} />}
-      <Evidence data={data} openProject={openProject} />
-      {choices.length > 0 && !receipt && (
-        <Compare
-          result={result}
-          choices={choices}
-          selected={selected}
-          setDate={(date) => setSelection({ result, date })}
-          onReview={setReview}
-        />
-      )}
-      {receipt?.ok && (
-        <Box role="status">
-          <SectionMessage appearance="success" title={'Request posted on ' + data.issueKey}>
-            <Text>The due date is unchanged. See the comment in Activity.</Text>
-          </SectionMessage>
-        </Box>
-      )}
-      {expired && (
-        <SectionMessage appearance="warning" title="Review the latest dates">
+      {(metadata.partial || missing.length > 0 || time.stale) && (
+        <SectionMessage
+          appearance="warning"
+          title={time.stale ? 'Check the latest activity' : 'Partial result'}
+        >
           <Text>
-            The proposal has expired or the issue changed. Check the current handoff before posting.
+            {[
+              missing.length
+                ? missing.join(' and ') + ' unavailable.'
+                : metadata.partial
+                  ? 'Some context could not be loaded.'
+                  : '',
+              time.stale ? 'This snapshot may be out of date.' : '',
+              'Refresh to check again.',
+            ]
+              .filter(Boolean)
+              .join(' ')}
           </Text>
-          <Button
-            onClick={() => {
-              setReceipt(null);
-              check.load();
-            }}
-          >
-            Reload check
-          </Button>
         </SectionMessage>
       )}
-      {receipt && !receipt.ok && !expired && (
-        <Box role="alert">
-          <SectionMessage appearance="warning" title="We couldn’t verify the post">
-            <Text>
-              Check Activity in Jira before sending another request. We won’t automatically try
-              again.
-            </Text>
-          </SectionMessage>
-        </Box>
-      )}
-      <CheckStatus check={check} now={now} />
-      <Review
-        issueKey={data.issueKey}
-        option={review}
+      <Inline space="space.100">
+        <Source name="Jira" style={jira} count={comments} unit="comment" />
+        <Source
+          name="GitHub"
+          style={github}
+          missing={missing.includes('GitHub')}
+          count={rows(data.relatedPullRequests).length}
+          unit="pull request"
+        />
+        <Source
+          name="Slack"
+          style={slack}
+          missing={missing.includes('Slack')}
+          count={discussion.filter((d) => d.source === 'slack').length}
+          unit="message"
+        />
+      </Inline>
+      <Signals key={metadata.asOf} data={data} />
+      <Comment
+        tools={tools}
+        issueKey={issue.key}
         pending={pending}
-        close={close}
-        confirm={confirm}
+        refresh={refresh}
+        onAccessLost={onAccessLost}
       />
+      <Evidence key={'items-' + metadata.asOf} data={data} />
     </Stack>
   );
 }

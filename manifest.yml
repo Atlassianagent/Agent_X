@@ -1,25 +1,13 @@
 modules:
   jira:issuePanel:
     - key: handoff-check
-      title: Handoff Check
+      title: DevMate
       icon: resource:handoff-assets;handoff.svg
       render: native
       resource: handoff-panel
-      # Enable when the shared UI resolver function is registered by backend.
-      # resolver: { function: resolver }
+      resolver:
+        function: devmate-panel
   action:
-    - key: fetch-comments
-      name: Fetch Comments from an Issue
-      function: fetchComments
-      description: Fetches comments from an issue.
-      inputs:
-        issueId:
-          title: Issue Id
-          type: string
-          description: The issue id for the Jira issue id that the comments are being
-            retrieved for.
-          required: true
-      actionVerb: GET
     - key: add-comment
       name: Add Comment on an Issue
       function: addCommentToIssue
@@ -190,8 +178,8 @@ modules:
         - get-related-pull-requests
         - get-slack-discussions
   function:
-    - key: fetchComments
-      handler: index.fetchComments
+    - key: devmate-panel
+      handler: frontend/resolver.handler
     - key: addCommentToIssue
       handler: index.addComment
     - key: getAssignedIssues
@@ -217,15 +205,6 @@ app:
     memoryMB: 256
     architecture: arm64
   id: ari:cloud:ecosystem::app/20a079c7-e19c-4894-a862-acef2efc6c3b
-  rovo:
-    tag: devmate
-    description: Jira, GitHub, and Slack development context for Jira issues
-    keywords:
-      - jira
-      - github
-      - slack
-      - prs
-      - context
 permissions:
   scopes:
     - write:jira-work

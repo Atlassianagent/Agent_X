@@ -1,7 +1,7 @@
 import React from 'react';
 import { Box, Heading, Image, Inline, Stack, Text, xcss } from '@forge/react';
 import flight from './assets/handoff-flight.svg';
-import { isText, titleOf } from './display.js';
+import { isText } from './display.js';
 
 const banner = xcss({
   backgroundColor: 'color.background.accent.blue.subtlest',
@@ -13,14 +13,16 @@ const art = xcss({ width: '34%', maxWidth: '370px' });
 const statusBadge = xcss({ backgroundColor: 'elevation.surface', borderRadius: 'radius.small' });
 
 export function IssueBanner({ data = null, projectKey = '' }) {
-  const title = data && titleOf(data);
+  const title = isText(data?.summary) ? data.summary : '';
   const status = data?.status;
-  const labels = data?.untrustedText;
-  const project = isText(labels?.projectName) ? labels.projectName : projectKey;
-  const path = data
-    ? [project, labels?.component, data.issueKey].filter(isText).join('  /  ')
-    : 'Agent X';
-  const context = [labels?.teamName, labels?.sprintName].filter(isText).join('  ·  ');
+  const project = isText(data?.project?.name) ? data.project.name : projectKey;
+  const path = data ? [project, data.issueType, data.key].filter(isText).join('  /  ') : 'Agent X';
+  const context = [
+    isText(data?.priority) && data.priority + ' priority',
+    data && (isText(data.assignee) ? data.assignee : 'Unassigned'),
+  ]
+    .filter(isText)
+    .join('  ·  ');
   return (
     <Box xcss={banner}>
       <Inline alignBlock="center" spread="space-between">
@@ -34,7 +36,7 @@ export function IssueBanner({ data = null, projectKey = '' }) {
                 {title}
               </Text>
             ) : (
-              <Heading size="xlarge">{title || 'Handoff Check'}</Heading>
+              <Heading size="xlarge">{title || 'DevMate'}</Heading>
             )}
             {(isText(status) || context) && (
               <Inline space="space.100" shouldWrap alignBlock="center">

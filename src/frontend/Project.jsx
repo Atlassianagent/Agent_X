@@ -1,100 +1,137 @@
-import React, { useState, useEffect } from 'react';
-import { Box, Button, Heading, Inline, Label, Stack, Text, Textfield } from '@forge/react';
-import { isCount, visibleRows } from './display.js';
-import { CheckStatus, Loading, Problem, useClock } from './Status.jsx';
-import { IssueRows } from './IssueRows.jsx';
+import React, { useState, useCallback } from 'react';
+import {
+  Box,
+  Inline,
+  Stack,
+  Heading,
+  Text,
+  Link,
+  Button,
+  Textfield,
+  Label,
+  Lozenge,
+  xcss,
+} from '@forge/react';
+import { Loading, Problem } from './Status.jsx';
 import { useCheck } from './useCheck.js';
+import { isText, rows } from './display.js';
+import { isIssue } from './tools.js';
 
-function SearchResults({ query, projectKey, tools }) {
-  const [result, setResult] = useState(null);
-  const [attempt, setAttempt] = useState(0);
-  // Keyed by query in Project. A slow reply cannot repopulate an older search.
-  useEffect(() => {
-    let active = true;
-    const timer = setTimeout(async () => {
-      const next = await tools.search(projectKey, query);
-      if (active) setResult(next);
-    }, 300);
-    return () => {
-      active = false;
-      clearTimeout(timer);
-    };
-  }, [query, projectKey, tools, attempt]);
-  if (!result) return <Loading label="Searching this project…" />;
+const rowStyle = xcss({
+  borderTopWidth: 'border.width',
+  borderTopStyle: 'solid',
+  borderTopColor: 'color.border',
+});
+function Page({ tools, projectKey, pages, setPages, query }) {
+  const index = pages.length - 1;
+  const token = pages[index];
+  const read = useCallback(() => tools.list(projectKey, token), [tools, projectKey, token]);
+  const { result, pending, load } = useCheck(read);
+  if (!result) return <Loading label="Loading Jira issues…" />;
   if (!result.ok)
     return (
-      <Problem
-        result={result}
-        retry={() => {
-          setResult(null);
-          setAttempt(attempt + 1);
-        }}
-      />
+      <Stack space="space.100">
+        <Problem result={result} retry={() => load()} />
+        {index > 0 && <Button onClick={() => setPages([''])}>Back to first page</Button>}
+      </Stack>
     );
-  const rows = visibleRows(result.data.items);
+  const { issues, pagination } = result.data;
+  const items = rows(issues)
+    .filter((i) => isIssue(i.key))
+    .slice(0, 20);
+  const filtered = items.filter((i) =>
+    [i.key, i.summary, i.status, i.assignee?.displayName]
+      .filter(isText)
+      .join(' ')
+      .toLowerCase()
+      .includes(query.trim().toLowerCase()),
+  );
+  const next = pagination.nextPageToken;
+  const more = isText(next) && !pagination.isLast && !pages.includes(next);
   return (
     <Stack space="space.100">
-      {result.partial && <Text>Partial results. Narrow your search.</Text>}
-      {rows.length ? (
-        <IssueRows items={rows} total={result.data.total} />
-      ) : (
-        <Text>No matches. Try another issue key or title.</Text>
+      <Inline alignBlock="center" spread="space-between" space="space.100" shouldWrap>
+        <Text color="color.text.subtle" size="small">
+          Page {index + 1} · {filtered.length} of {items.length} shown · Recently updated first
+        </Text>
+        <Button
+          iconBefore="refresh"
+          appearance="subtle"
+          isDisabled={pending}
+          onClick={() => (index ? setPages(['']) : load())}
+        >
+          {pending ? 'Refreshing…' : 'Refresh'}
+        </Button>
+      </Inline>
+      {filtered.map((i) => (
+        <Box key={i.key} paddingBlock="space.100" xcss={rowStyle}>
+          <Stack space="space.050">
+            <Inline spread="space-between" space="space.100" alignBlock="center" shouldWrap>
+              <Inline space="space.100" alignBlock="center" shouldWrap>
+                <Link href={'/browse/' + i.key}>{i.key}</Link>
+                {isText(i.summary) && (
+                  <Text weight="medium" maxLines={1}>
+                    {i.summary}
+                  </Text>
+                )}
+              </Inline>
+              {isText(i.status) && <Lozenge>{i.status}</Lozenge>}
+            </Inline>
+            <Text size="small" color="color.text.subtle">
+              {[
+                isText(i.assignee?.displayName) ? i.assignee.displayName : 'Unassigned',
+                isText(i.priority) && i.priority + ' priority',
+              ]
+                .filter(Boolean)
+                .join(' · ')}
+            </Text>
+          </Stack>
+        </Box>
+      ))}
+      {!filtered.length && (
+        <Text>
+          {items.length
+            ? 'No matches on this page. Try another key, title or owner.'
+            : projectKey
+              ? 'No issues are visible in this project.'
+              : 'No issues are assigned to you.'}
+        </Text>
+      )}
+      {(index > 0 || more) && (
+        <Inline space="space.100">
+          {index > 0 && <Button onClick={() => setPages(pages.slice(0, -1))}>Previous</Button>}
+          {more && <Button onClick={() => setPages([...pages, next])}>Next page</Button>}
+        </Inline>
       )}
     </Stack>
   );
 }
-
-function Summary({ projectKey, tools }) {
-  const now = useClock();
-  const check = useCheck(
-    () => tools.project(projectKey),
-    () => tools.refresh(projectKey),
-  );
-  const { result } = check;
-  if (!result) return <Loading label="Checking the project…" />;
-  if (!result.ok) return <Problem result={result} retry={check.load} />;
-  const { counts, top } = result.data;
+export function WorkList({ tools, projectKey = '' }) {
+  const [query, setQuery] = useState('');
+  const [pages, setPages] = useState(['']);
+  const id = projectKey ? 'project-filter' : 'my-filter';
   return (
     <Stack space="space.150">
-      <Heading size="medium">{result.summary}</Heading>
-      {isCount(counts?.checked) && (
-        <Text color="color.text.subtle">Visible issues checked · {counts.checked}</Text>
-      )}
-      {visibleRows(top).length ? <IssueRows items={top} /> : <Text>No ranked issues to show.</Text>}
-      <CheckStatus check={check} now={now} />
-    </Stack>
-  );
-}
-
-export function Project({ projectKey, tools }) {
-  const [search, setSearch] = useState('');
-  const query = search.trim();
-  return (
-    <Stack space="space.200">
+      <Heading size="medium">{projectKey ? 'Issues in ' + projectKey : 'Assigned to me'}</Heading>
       <Box>
-        <Label labelFor="handoff-search">Find an issue in {projectKey}</Label>
+        <Label labelFor={id}>Filter this page</Label>
         <Textfield
-          id="handoff-search"
-          name="query"
-          placeholder="Issue key or title"
-          value={search}
-          maxLength={200}
-          onChange={(event) => setSearch(event.target.value.slice(0, 200))}
+          name={id}
+          id={id}
+          value={query}
+          placeholder="Issue key, title, status or owner"
+          maxLength={150}
+          onChange={(e) => setQuery(e.target.value)}
         />
       </Box>
-      {query ? (
-        <Stack space="space.100">
-          <Inline alignBlock="center" spread="space-between">
-            <Heading size="small">Search results</Heading>
-            <Button appearance="subtle" spacing="compact" onClick={() => setSearch('')}>
-              Clear search
-            </Button>
-          </Inline>
-          <SearchResults key={query} query={query} projectKey={projectKey} tools={tools} />
-        </Stack>
-      ) : (
-        <Summary tools={tools} projectKey={projectKey} />
-      )}
+      <Page
+        key={pages.length}
+        tools={tools}
+        projectKey={projectKey}
+        pages={pages}
+        setPages={setPages}
+        query={query}
+      />
     </Stack>
   );
 }

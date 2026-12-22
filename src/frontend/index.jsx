@@ -6,9 +6,9 @@ import { Panel } from './Panel.jsx';
 
 const tools = createTools(invoke);
 function App() {
-  // The host key is only a navigation guard. The resolver supplies authoritative context.
+  // The resolver checks the supplied key against the host on every issue call.
   const context = useProductContext();
   const issueKey = context?.extension?.issue?.key;
-  return <Panel tools={tools} expectedKey={issueKey} />;
+  return <Panel tools={tools} issueKey={issueKey} loading={!context} />;
 }
 ForgeReconciler.render(<App />);
