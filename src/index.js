@@ -3,55 +3,55 @@ import {
   getAssignedIssues,
   getProjectIssues,
 } from './jira/issues.js';
+import { requestJiraWithHandling } from './jira/client.js';
 import { validateIssueKey } from './jira/validation.js';
 import { getGitHubContext } from './github/context.js';
 import { GitHubIntegrationError } from './github/client.js';
 import { getSlackDiscussions } from './slack/discussions.js';
 import { getCachedIssueContext, verifyIssueAccess } from './storage/cache.js';
 
-const addJiraCommentInternal = async (issueId, commentText) => {
-  try {
-    const bodyData = {
-      body: {
-        type: "doc",
-        version: 1,
-        content: [
-          {
-            type: "paragraph",
-            content: [{
-              text: commentText,
-              type: "text"
-            }]
-          }
-        ]
-      }
+/**
+ * Rovo action handler for `add-comment`.
+ * Posts one plain-text comment as the requesting user and reports the outcome,
+ * so the agent never claims a comment was added when Jira refused it.
+ * Never log the comment text: it is user content.
+ */
+export async function addComment(payload = {}, _context = {}, deps = {}) {
+  const input = payload ?? {};
+  // The manifest input is named issueId, but the agent sends a key like ABC-123.
+  const keyResult = validateIssueKey(input.issueId);
+  if (!keyResult.ok) {
+    return keyResult;
+  }
+
+  const text = typeof input.comment === 'string' ? input.comment.trim() : '';
+  if (!text) {
+    return {
+      ok: false,
+      error: { code: 'VALIDATION_ERROR', status: 400, message: 'comment must be a non-empty string.' },
     };
-    const response = await api.asUser().requestJira(route`/rest/api/3/issue/${issueId}/comment`, {
+  }
+
+  const result = await requestJiraWithHandling(
+    route`/rest/api/3/issue/${keyResult.value}/comment`,
+    {
       method: 'POST',
-      headers: {
-        'Accept': 'application/json',
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify(bodyData)
-    });
-
-    if(response.ok){
-      console.log(`Added comment '${commentText}' to issueId: ${issueId}`);
-    }
-    else{
-      console.log(`Failed to add comment '${commentText}' '${await response.text()}' to issueId: ${issueId}`);
-    }
+      headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        body: {
+          type: 'doc',
+          version: 1,
+          content: [{ type: 'paragraph', content: [{ type: 'text', text }] }],
+        },
+      }),
+    },
+    deps
+  );
+  if (!result.ok) {
+    return result;
   }
-  catch(error){
-    console.log(error);
-  }
-};
 
-export async function addComment(payload) {
-  const issueId = payload.issueId;
-  const comment = payload.comment;
-
-  await addJiraCommentInternal(issueId, comment);
+  return { ok: true, data: { issueKey: keyResult.value, commentId: result.data?.id ?? null } };
 }
 
 export async function fetchComments(payload) {

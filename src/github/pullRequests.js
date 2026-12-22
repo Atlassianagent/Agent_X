@@ -6,6 +6,7 @@ import { validateIssueKey } from '../jira/validation.js';
 import {
   GITHUB_API_BASE_URL,
   GitHubIntegrationError,
+  getGitHubOrg,
   requestGitHubJson,
 } from './client.js';
 import { hasNextPage, mapPullRequest, parseRepositoryInfo } from './mappers.js';
@@ -85,7 +86,7 @@ export async function getRelatedPRs(issueKey, options = {}, deps = {}) {
 
   const normalizedKey = keyResult.value;
   // Quote the issue key so GitHub searches for the exact key token rather than splitting it.
-  const query = encodeURIComponent(`"${normalizedKey}" is:pr`);
+  const query = encodeURIComponent(`"${normalizedKey}" is:pr org:${getGitHubOrg(deps)}`);
   const matchingItems = [];
 
   for (let page = 1; page <= MAX_SEARCH_PAGES; page += 1) {

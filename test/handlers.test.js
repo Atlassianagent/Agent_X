@@ -345,3 +345,54 @@ test('getSlackDiscussionsHandler enforces Jira permission check and forwards pag
   assert.equal(okResult.ok, true);
   assert.equal(okResult.data.issueKey, 'ABC-104');
 });
+
+test('addComment posts the comment and reports the new comment id', async () => {
+  const calls = [];
+  const requestJira = async (_jiraRoute, options) => {
+    calls.push(options);
+    return createMockResponse({ ok: true, status: 201, body: { id: '10042' } });
+  };
+
+  const result = await indexHandlers.addComment(
+    { issueId: 'abc-1', comment: ' Deploying at 5pm ' },
+    {},
+    { requestJira }
+  );
+
+  assert.deepEqual(result, { ok: true, data: { issueKey: 'ABC-1', commentId: '10042' } });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].method, 'POST');
+  assert.equal(JSON.parse(calls[0].body).body.content[0].content[0].text, 'Deploying at 5pm');
+});
+
+test('addComment returns a structured error when Jira refuses the comment', async () => {
+  const requestJira = async () => createMockResponse({ ok: false, status: 403, body: {} });
+
+  const result = await indexHandlers.addComment(
+    { issueId: 'ABC-1', comment: 'hello' },
+    {},
+    { requestJira }
+  );
+
+  assert.equal(result.ok, false);
+  assert.equal(result.error.code, 'FORBIDDEN');
+});
+
+test('addComment rejects a bad key or empty comment without calling Jira', async () => {
+  let calls = 0;
+  const requestJira = async () => {
+    calls += 1;
+    return createMockResponse({ ok: true, status: 201, body: { id: '1' } });
+  };
+
+  for (const payload of [
+    { issueId: 'not a key', comment: 'hello' },
+    { issueId: 'ABC-1', comment: '   ' },
+    { issueId: 'ABC-1' },
+  ]) {
+    const result = await indexHandlers.addComment(payload, {}, { requestJira });
+    assert.equal(result.ok, false);
+    assert.equal(result.error.code, 'VALIDATION_ERROR');
+  }
+  assert.equal(calls, 0);
+});

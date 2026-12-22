@@ -124,6 +124,29 @@ export function getGitHubToken(deps = {}) {
 }
 
 /**
+ * Resolves which GitHub organization to search. Without this limit an issue key
+ * like ABC-1 matches pull requests from strangers' repositories.
+ *
+ * @param {object} [deps={}]
+ * @returns {string}
+ */
+export function getGitHubOrg(deps = {}) {
+  const rawOrg = deps.org !== undefined ? deps.org : process.env.GITHUB_ORG;
+  const org = typeof rawOrg === 'string' ? rawOrg.trim() : '';
+
+  // GitHub names only contain letters, digits and hyphens; anything else could alter the query.
+  if (!/^[A-Za-z0-9-]+$/.test(org)) {
+    throw new GitHubIntegrationError({
+      code: 'MISSING_ORG',
+      status: 500,
+      message: 'GITHUB_ORG environment variable is not set to a valid GitHub organization name.',
+    });
+  }
+
+  return org;
+}
+
+/**
  * Maps a non-OK GitHub HTTP response into a GitHubIntegrationError.
  *
  * @param {number} status
