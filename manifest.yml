@@ -205,6 +205,15 @@ app:
     memoryMB: 256
     architecture: arm64
   id: ari:cloud:ecosystem::app/20a079c7-e19c-4894-a862-acef2efc6c3b
+  rovo:
+    tag: devmate
+    description: Jira, GitHub, and Slack development context for Jira issues
+    keywords:
+      - jira
+      - github
+      - slack
+      - prs
+      - context
 permissions:
   scopes:
     - write:jira-work
