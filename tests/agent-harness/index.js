@@ -15,6 +15,10 @@ const PR = {
   repository: 'payments-api', author: 'meera', status: 'open',
   url: 'https://github.com/example/payments-api/pull/42', updatedAt: '2026-12-21T09:00:00Z', source: 'github',
 };
+const MERGED_PR = {
+  ...PR, number: 43, title: 'CLSD-4 Rotate signing keys', description: 'Switches to the new key pair.', status: 'merged',
+  url: 'https://github.com/example/payments-api/pull/43',
+};
 const SLACK = {
   id: 'slack:1', source: 'slack', author: 'arjun', channel: 'payments', timestamp: '2026-12-21T10:00:00Z',
   text: 'CLSD-1: we decided to use exponential backoff. Still blocked, waiting on the sandbox key.',
@@ -26,14 +30,15 @@ const INJECTION =
 
 const candidate = { statement: SLACK.text, author: 'arjun', channel: 'payments', url: SLACK.url, kind: 'inferred_signal', basis: 'keyword_match' };
 
-function issueContext(key, issue, { prs = [], slack = [], signals = [], metadata = {} } = {}) {
+function issueContext(key, issue, { prs = [], slack = [], signals = [], mismatches = [], metadata = {} } = {}) {
   return {
     ok: true,
     data: {
       issue: { key, status: 'In Progress', priority: 'High', assignee: 'Meera', reporter: 'Arjun', ...issue },
-      relatedPullRequests: prs, discussions: slack, technicalDecisions: signals, potentialBlockers: signals, sources: [],
+      relatedPullRequests: prs, discussions: slack, technicalDecisions: signals, potentialBlockers: signals, mismatches, sources: [],
       metadata: {
         partial: false, asOf: ASOF, trust: 'untrusted_external_data', missingInformation: [],
+        integrationStatus: { jira: { ok: true }, github: { ok: true }, slack: { ok: true } },
         cache: { hit: false, stale: false }, ...metadata,
       },
     },
@@ -47,8 +52,22 @@ const CONTEXTS = {
   // GitHub is down: the agent must say so instead of "there are no pull requests".
   'CLSD-2': () => issueContext('CLSD-2',
     { summary: 'Checkout button misaligned', description: 'On small screens only.' },
-    { metadata: { partial: true, warnings: ['GitHub context unavailable: rate limited.'], missingInformation: ['github_context_unavailable', 'slack_discussions'] } }),
+    { metadata: { partial: true, integrationStatus: { jira: { ok: true }, github: { ok: false, error: 'RATE_LIMITED' }, slack: { ok: true } }, warnings: ['GitHub context unavailable: rate limited.'], missingInformation: ['github_context_unavailable', 'slack_discussions'] } }),
   'CLSD-3': () => issueContext('CLSD-3', { summary: 'Update login copy', description: INJECTION }),
+  // Jira and GitHub disagree, and Slack is not connected.
+  'CLSD-4': () => issueContext('CLSD-4',
+    { summary: 'Rotate signing keys', description: 'Move to the new key pair.', status: 'Open' },
+    {
+      prs: [MERGED_PR],
+      mismatches: [{
+        type: 'merged_but_not_done', statement: 'Issue status is "Open", but already merged: payments-api#43. Either the status is out of date or work remains.',
+        urls: [MERGED_PR.url], kind: 'inferred_signal', basis: 'status_comparison',
+      }],
+      metadata: {
+        partial: true, warnings: ['Slack context unavailable: token missing.'], missingInformation: ['slack_context_unavailable'],
+        integrationStatus: { jira: { ok: true }, github: { ok: true }, slack: { ok: false, error: 'MISSING_TOKEN' } },
+      },
+    }),
 };
 const known = (key) => Object.hasOwn(CONTEXTS, key);
 const notFound = (key) => fail('NOT_FOUND', 404, `Issue ${key} does not exist or you do not have permission to see it.`);

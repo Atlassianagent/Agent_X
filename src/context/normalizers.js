@@ -58,6 +58,7 @@ export function normalizeIssue(jiraData) {
     summary: sanitizeUntrustedText(issue.summary, 300),
     description: sanitizeUntrustedText(issue.description?.text, MAX_DESCRIPTION_LENGTH),
     status: issue.status ?? null,
+    statusCategory: issue.statusCategory ?? null,
     priority: issue.priority ?? null,
     issueType: issue.issueType ?? null,
     assignee: issue.assignee?.displayName ?? null,

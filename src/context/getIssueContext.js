@@ -25,6 +25,7 @@ import {
   normalizeIssue,
   normalizePullRequests,
 } from './normalizers.js';
+import { findStatusMismatches } from './mismatches.js';
 
 /**
  * Safely invokes the GitHub context provider and converts unexpected throws
@@ -106,6 +107,7 @@ async function safeFetchSlack(issueKey, options, deps, fetchSlackDiscussions) {
  *     discussions: Array<object>,
  *     technicalDecisions: Array<object>,
  *     potentialBlockers: Array<object>,
+ *     mismatches: Array<object>,
  *     sources: Array<{ source: string, type: string, ref: string, url: string | null }>,
  *     metadata: {
  *       partial: boolean,
@@ -177,6 +179,7 @@ export async function getIssueContext(issueKey, options = {}, deps = {}) {
   // Surface rule-flagged signals without inventing findings.
   const technicalDecisions = extractSignalCandidates(discussions, 'technical_decision');
   const potentialBlockers = extractSignalCandidates(discussions, 'blocker');
+  const mismatches = findStatusMismatches(issue, relatedPullRequests);
 
   // Step 6: Preserve deduplicated source URLs and references.
   const sources = buildSources({
@@ -237,6 +240,7 @@ export async function getIssueContext(issueKey, options = {}, deps = {}) {
       discussions,
       technicalDecisions,
       potentialBlockers,
+      mismatches,
       sources,
       metadata,
     },
