@@ -18,6 +18,7 @@ const bundle = fileURLToPath(new URL('../node_modules/.cache/panel.cjs', import.
 buildSync({
   entryPoints: [fileURLToPath(new URL('../Panel.jsx', import.meta.url))],
   bundle: true,
+  loader: { '.svg': 'dataurl' },
   packages: 'external',
   format: 'cjs',
   platform: 'node',
@@ -95,6 +96,33 @@ async function setup(t, overrides = {}) {
     });
   return { text, find, button, click, project, calls };
 }
+
+test('the panel owns one local illustration and the current issue heading across tabs', async (t) => {
+  const ui = await setup(t, {
+    'get-item-insight': () =>
+      response({ ...item, untrustedText: { title: 'Verify the billing change' } }),
+  });
+  const [art] = ui.find('Image');
+  assert.match(art.props.src, /^data:image\/svg\+xml/);
+  assert.equal(art.props.alt, '');
+  assert.equal(art.props.width, '100%');
+  assert.match(ui.text(), /Verify the billing change/);
+  await ui.project();
+  assert.equal(ui.find('Image').length, 1);
+  assert.match(ui.text(), /Verify the billing change/);
+});
+
+test('the banner drops issue details if permission is lost while posting', async (t) => {
+  const ui = await setup(t, {
+    'get-item-insight': () => response({ ...item, untrustedText: { title: 'Restricted release' } }),
+    'apply-change': () => ({ ok: false, code: 'FORBIDDEN', error: 'Access changed' }),
+  });
+  assert.match(ui.text(), /Restricted release/);
+  await ui.click('Review request');
+  await ui.click('Post comment');
+  assert.doesNotMatch(ui.text(), /Restricted release|19 Jan 2027/);
+  assert.equal(ui.find('Image').length, 1);
+});
 
 test('load only the current issue, compare dates, cancel without writing', async (t) => {
   const ui = await setup(t);

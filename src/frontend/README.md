@@ -4,6 +4,8 @@ Native Forge UI Kit panel for an editable Jira issue. The issue view loads first
 
 The timeline shows the seven calendar days ending on the issue due date. It highlights the selected suggestion, the current due date and the blocked deadlines. If dates would overlap, fall outside that window or omit evidence, the panel uses the dated list alone. Selecting a date previews the tool's conflict count. It never changes a Jira date.
 
+The illustrated header uses a locally bundled SVG through UI Kit Image. It reads the issue title from `untrustedText.title` and falls back to the panel name. If supplied, `status` and the optional display labels `projectName`, `component`, `teamName` and `sprintName` under `untrustedText` add context. No extra API call or image host is required.
+
 ## Local verification
 
 Use Node 22.23.4+ or a current Node 24 release. From the Forge app root, install the panel separately so the backend lockfile stays untouched.

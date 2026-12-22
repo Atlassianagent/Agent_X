@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "test": "node --test",
-    "check": "tsc --noEmit --allowJs --checkJs --jsx react --skipLibCheck --module esnext --moduleResolution bundler --target es2022 index.jsx"
+    "check": "tsc --noEmit --allowJs --checkJs --jsx react --skipLibCheck --module esnext --moduleResolution bundler --target es2022 images.d.ts index.jsx"
   },
   "dependencies": {
     "@forge/bridge": "7.5.1",

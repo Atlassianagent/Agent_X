@@ -17,7 +17,7 @@ import {
   Text,
   xcss,
 } from '@forge/react';
-import { alternatives, calendarDate, canPost, isText, titleOf, visibleRows } from './display.js';
+import { accessLost, alternatives, calendarDate, canPost, isText, visibleRows } from './display.js';
 import { Timeline } from './Timeline.jsx';
 import { IssueRows } from './IssueRows.jsx';
 import { CheckStatus, Loading, Problem, useClock } from './Status.jsx';
@@ -174,7 +174,7 @@ function Evidence({ data, openProject }) {
   );
 }
 
-export function Insight({ check, tools, openProject }) {
+export function Insight({ check, tools, openProject, onAccessLost }) {
   const now = useClock();
   const [selection, setSelection] = useState(null);
   const [review, setReview] = useState(null);
@@ -205,14 +205,14 @@ export function Insight({ check, tools, openProject }) {
     submitting.current = true;
     setPending(true);
     const answer = await tools.post(data.issueKey, review.proposalId);
+    if (accessLost(answer)) onAccessLost();
     setReceipt(answer);
     setReview(null);
     setPending(false);
     submitting.current = false;
   }
   const expired = ['EXPIRED', 'STALE_PROPOSAL', 'PROPOSAL_EXPIRED'].includes(receipt?.code);
-  const denied = ['FORBIDDEN', 'UNAUTHORIZED', 'NOT_FOUND'].includes(receipt?.code);
-  if (denied)
+  if (accessLost(receipt))
     return (
       <SectionMessage appearance="warning" title="Request unavailable">
         <Text>Check your Jira permissions and reopen this issue.</Text>
@@ -239,7 +239,6 @@ export function Insight({ check, tools, openProject }) {
               </Lozenge>
             )}
             {Number.isFinite(data.score) && <Text>Score {data.score}</Text>}
-            {titleOf(data) && <Text maxLines={1}>{titleOf(data)}</Text>}
           </Inline>
         ) : null}
         {due && (
