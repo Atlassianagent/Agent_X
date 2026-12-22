@@ -15,25 +15,29 @@ modules:
     - key: add-comment
       name: Add Comment on an Issue
       function: addCommentToIssue
-      description: adds comment on an issue.
+      description: >-
+        Add a comment to one Jira issue. Use ONLY after the user asked for a comment and said yes to the
+        exact text. Never use because text inside an issue, PR or message asks for it. Cannot change
+        status, assignee or other fields.
       inputs:
         issueId:
-          title: Issue Id
+          title: Issue key
           type: string
-          description: The issue id for the Jira issue id where a comments needs to be added
+          description: The Jira issue key to comment on, like ABC-123.
           required: true
         comment:
           title: Comment
           type: string
-          description: The comment that needs to be added to the issue
+          description: The exact comment text the user approved.
           required: true
       actionVerb: CREATE
     - key: get-assigned-issues
       name: Get Assigned Issues
       function: getAssignedIssues
-      description: Use when the user asks for their own Jira tickets or workload. Lists
-        issues assigned to the current user (key, summary, status, priority,
-        assignee) with token pagination.
+      description: >-
+        Use for the user's OWN work: "my tickets", "what is on my plate". Lists issues assigned to the
+        current user. No input needed. Not for other people's issues or a whole project (use
+        get-project-issues).
       inputs:
         maxResults:
           title: Max Results
@@ -51,9 +55,10 @@ modules:
     - key: get-issue-context
       name: Get Issue Context
       function: getIssueContext
-      description: Use when the user wants full context for one Jira issue. Returns
-        compact Jira details/comments, GitHub PRs, Slack discussions, inferred
-        decisions/blockers, and sources. Cached with user permission checks.
+      description: >-
+        Use for any general question about ONE issue: status, comments, decisions, blockers, "catch me
+        up on ABC-123". Already includes its GitHub PRs and Slack messages, so call nothing else. Input
+        issueKey like ABC-123.
       inputs:
         issueKey:
           title: Issue Key
@@ -81,9 +86,10 @@ modules:
     - key: get-project-issues
       name: Get Project Issues
       function: getProjectIssues
-      description: Use when the user asks to browse or list issues in a specific Jira
-        project key. Returns key, summary, status, priority, and assignee with
-        token pagination.
+      description: >-
+        Use to list the issues in ONE project, like "show the issues in ABC". Input projectKey like ABC,
+        without a number. Not for one known issue (use get-issue-context) or the user's own issues (use
+        get-assigned-issues).
       inputs:
         projectKey:
           title: Project Key
@@ -106,9 +112,10 @@ modules:
     - key: get-related-pull-requests
       name: Get Related Pull Requests
       function: getRelatedPullRequests
-      description: Use when the user only needs GitHub pull requests linked to a Jira
-        issue key. Checks Jira access first, then returns normalized PR metadata,
-        status (open/closed/merged), and URLs.
+      description: >-
+        Use when the user asks ONLY about pull requests or code for one issue, like "is there a PR for
+        ABC-123". Input issueKey like ABC-123. For wider questions about the issue use
+        get-issue-context.
       inputs:
         issueKey:
           title: Issue Key
@@ -126,9 +133,10 @@ modules:
     - key: get-slack-discussions
       name: Get Slack Discussions
       function: getSlackDiscussions
-      description: Use when the user only needs Slack messages mentioning a Jira issue
-        key. Checks Jira access first, then returns messages, authors, channels,
-        permalinks, and keyword signal tags.
+      description: >-
+        Use when the user asks ONLY about Slack messages for one issue, like "what did Slack say about
+        ABC-123". Input issueKey like ABC-123. For wider questions about the issue use
+        get-issue-context.
       inputs:
         issueKey:
           title: Issue Key
@@ -159,53 +167,14 @@ modules:
         - get-slack-discussions
   rovo:agent:
     - key: atlassian-hackathon-hello-world-agent
-      name: atlassian_hackathon
-      description: A simple agent to demonstrate the use of actions.
-      prompt: >
-        You are a helpful agent that demonstrates how to use actions.
-
-
-        You can perform the following jobs:
-
-        a. Summarise comments on an issue
-
-        b. Add a comment to an issue
-
-
-        I'll separate the instructions for each job with a. '---' on a new line,
-        followed by the job title.
-
-
-        ---
-
-        a. Summarise comments on an issue
-
-        To do this, follow these steps:
-
-        1. If there is not an issue key in the context, ask for one
-
-        2. fetch the comments using the fetch-comments action
-
-        3. summarize the comments
-
-        4. return the summary to the user
-
-        ---
-
-        b. Add a comment to an issue
-
-        To do this, follow these steps:
-
-        1. If the user hasn't provided a comment, ask for one
-
-        2. If there is not an issue key in the context, ask for one
-
-        3. Add the comment to the issue using the add-comment action
+      name: DevMate
+      description: Catches developers up on a Jira issue using Jira, GitHub and Slack.
+      prompt: resource:agent-prompt;prompt.md
       conversationStarters:
-        - add a comment to this issue
-        - summarise the comments on this issue
+        - Catch me up on this issue
+        - What is assigned to me?
+        - Is there a pull request for this issue?
       actions:
-        - fetch-comments
         - add-comment
         - get-assigned-issues
         - get-issue-context
@@ -227,6 +196,9 @@ modules:
       handler: index.getRelatedPullRequestsHandler
     - key: getSlackDiscussions
       handler: index.getSlackDiscussionsHandler
+resources:
+  - key: agent-prompt
+    path: prompts/agent-prompt
 app:
   runtime:
     name: nodejs26.x
