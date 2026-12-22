@@ -19,7 +19,7 @@ import {
 import { accessLost } from './display.js';
 const paper = xcss({ backgroundColor: 'color.background.neutral', borderRadius: 'radius.medium' });
 
-export function Comment({ tools, issueKey, onAccessLost, pending, refresh }) {
+export function Comment({ tools, issueKey, suggestion = '', onAccessLost, pending, refresh }) {
   const [stage, setStage] = useState('closed');
   const [draft, setDraft] = useState('');
   const [receipt, setReceipt] = useState(null);
@@ -69,18 +69,21 @@ export function Comment({ tools, issueKey, onAccessLost, pending, refresh }) {
           {rejected && <Text>{receipt.error}</Text>}
           <Inline space="space.100" alignBlock="center" shouldWrap spread="space-between">
             <Text color="color.text.subtle" size="small">
-              Share an update on {issueKey}. You’ll review it first.
+              {suggestion && !text
+                ? 'Start from a suggested question. Nothing is posted until you confirm.'
+                : 'Share an update on ' + issueKey + '. Nothing is posted until you confirm.'}
             </Text>
             <Button
               appearance="primary"
               iconBefore="comment"
               isDisabled={pending}
               onClick={() => {
+                if (!text) setDraft(suggestion);
                 setStage('edit');
                 setReceipt(null);
               }}
             >
-              {text ? 'Continue draft' : 'Add comment'}
+              {text ? 'Continue draft' : suggestion ? 'Draft a comment' : 'Add comment'}
             </Button>
           </Inline>
         </Stack>

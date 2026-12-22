@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Box, Button, Heading, Inline, Link, Lozenge, Stack, Text, xcss } from '@forge/react';
-import { isText, linkFor, localDate, needsSetup, rows, signalGroups, unavailable } from './display.js';
+import { isText, linkFor, localDate, needsSetup, pullRequestLabel, rows, signalGroups, unavailable } from './display.js';
 
 const rule = xcss({
   borderTopWidth: 'border.width',
@@ -9,11 +9,11 @@ const rule = xcss({
 });
 const note = xcss({
   backgroundColor: 'color.background.accent.yellow.subtlest',
-  borderRadius: 'radius.medium',
+  borderRadius: 'radius.large',
 });
 const decision = xcss({
   backgroundColor: 'color.background.accent.teal.subtlest',
-  borderRadius: 'radius.medium',
+  borderRadius: 'radius.large',
 });
 const sources = ['All', 'Jira', 'GitHub', 'Slack'];
 
@@ -93,7 +93,7 @@ export function Signals({ data }) {
       ))}
       <Inline alignBlock="center" spread="space-between" shouldWrap>
         <Text size="small" color="color.text.subtle">
-          Flagged by keyword. Confirm with the author.
+          Matched by keyword, not confirmed. Check with the author.
         </Text>
         {groups.length > 2 && (
           <Button spacing="compact" appearance="subtle" onClick={() => setAll(!all)}>
@@ -108,9 +108,7 @@ export function Signals({ data }) {
 function PullRequest({ pr }) {
   const href = linkFor('github', pr.url);
   const status = isText(pr.status) ? pr.status.toLowerCase() : '';
-  const label =
-    [pr.repository, Number.isInteger(pr.number) && '#' + pr.number].filter(isText).join(' ') ||
-    'GitHub';
+  const label = pullRequestLabel(pr);
   return (
     <Stack space="space.075">
       <Inline alignBlock="center" space="space.100" shouldWrap>

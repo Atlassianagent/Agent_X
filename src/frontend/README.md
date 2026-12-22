@@ -25,7 +25,7 @@ npm test --prefix src/frontend
 node --test "test/*.test.js"
 ```
 
-The suite renders the native component tree, exercises the agent's CLSD fixtures and calls the real handler code with isolated Jira, Slack, GitHub and storage substitutes. It sends no external requests and does not run the Rovo agent. Keep the original agent harness on the agent branch for Rovo-only deployment tests. Its copy script omits the panel files.
+The suite renders the native component tree, exercises the agent's CLSD fixtures and calls the real handler code with isolated Jira, Slack, GitHub and storage substitutes. It sends no external requests and does not run the Rovo agent. To try the panel and the Rovo agent with sample data on your own site, run the [agent harness](../../tests/agent-harness/deploy.sh). It needs no tokens or Jira permissions.
 
 ## Integration
 

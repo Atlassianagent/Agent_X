@@ -1,32 +1,51 @@
 import React, { useState } from 'react';
-import { Box, Button, Heading, Inline, SectionMessage, Stack, Text, xcss } from '@forge/react';
-import { isText, freshness, needsSetup, rows, unavailable } from './display.js';
+import { Box, Button, Heading, Image, Inline, SectionMessage, Stack, Text, xcss } from '@forge/react';
+import jiraIcon from './assets/source-jira.svg';
+import githubIcon from './assets/source-github.svg';
+import slackIcon from './assets/source-slack.svg';
+import { isText, freshness, mismatchFor, needsSetup, rows, unavailable } from './display.js';
 import { Signals, Evidence } from './Evidence.jsx';
 import { Comment } from './Comment.jsx';
+import { Mismatch } from './Mismatch.jsx';
 import { useClock } from './Status.jsx';
 
-const card = {
+const card = xcss({
   flexGrow: 1,
   width: '0px',
   minWidth: '0px',
-  borderRadius: 'radius.medium',
-  alignSelf: 'stretch',
-};
-const jira = xcss({ ...card, backgroundColor: 'color.background.accent.blue.subtlest' });
-const github = xcss({ ...card, backgroundColor: 'color.background.accent.purple.subtlest' });
-const slack = xcss({ ...card, backgroundColor: 'color.background.accent.teal.subtlest' });
+  backgroundColor: 'elevation.surface.raised',
+  borderColor: 'color.border',
+  borderStyle: 'solid',
+  borderWidth: 'border.width',
+  borderRadius: 'radius.large',
+  boxShadow: 'elevation.shadow.raised',
+});
+const activity = xcss({
+  backgroundColor: 'elevation.surface.raised',
+  borderColor: 'color.border',
+  borderStyle: 'solid',
+  borderWidth: 'border.width',
+  borderRadius: 'radius.large',
+  boxShadow: 'elevation.shadow.raised',
+});
+const sourceIcon = xcss({ width: '40px', minWidth: '40px' });
 
-function Source({ name, style, count, unit, status = '' }) {
+function Source({ name, icon, count, unit, status = '' }) {
   return (
-    <Box xcss={style} padding="space.150">
-      <Stack space="space.050">
-        <Text size="small" color="color.text.subtle" weight="medium">
-          {name}
-        </Text>
-        <Text weight="bold">
-          {status || count + ' ' + unit + (count === 1 ? '' : 's')}
-        </Text>
-      </Stack>
+    <Box xcss={card} padding="space.200">
+      <Inline space="space.150" alignBlock="center">
+        <Box xcss={sourceIcon}>
+          <Image src={icon} alt="" width="40px" />
+        </Box>
+        <Stack space="space.025">
+          <Text size="small" color="color.text.subtle" weight="medium">
+            {name}
+          </Text>
+          <Text size="large" weight="bold" color={status ? 'color.text.subtle' : 'color.text'}>
+            {status || count + ' ' + unit + (count === 1 ? '' : 's')}
+          </Text>
+        </Stack>
+      </Inline>
     </Box>
   );
 }
@@ -53,6 +72,17 @@ export function Insight({ tools, check, onAccessLost }) {
     ? issue.commentCount
     : discussion.filter((d) => d.source === 'jira').length;
   const refresh = () => load(true);
+  const mismatch = mismatchFor(data);
+  const comment = (
+    <Comment
+      tools={tools}
+      issueKey={issue.key}
+      suggestion={mismatch?.draft}
+      pending={pending}
+      refresh={refresh}
+      onAccessLost={onAccessLost}
+    />
+  );
   return (
     <Stack space="space.200">
       <Stack space="space.100">
@@ -107,32 +137,33 @@ export function Insight({ tools, check, onAccessLost }) {
           </Text>
         </SectionMessage>
       )}
-      <Inline space="space.100">
-        <Source name="Jira" style={jira} count={comments} unit="comment" />
+      {mismatch && (
+        <Mismatch mismatch={mismatch} issueKey={issue.key}>
+          {comment}
+        </Mismatch>
+      )}
+      <Inline space="space.150" alignBlock="stretch">
+        <Source name="Jira" icon={jiraIcon} count={comments} unit="comment" />
         <Source
           name="GitHub"
-          style={github}
+          icon={githubIcon}
           status={statusFor('GitHub')}
           count={rows(data.relatedPullRequests).length}
           unit="pull request"
         />
         <Source
           name="Slack"
-          style={slack}
+          icon={slackIcon}
           status={statusFor('Slack')}
           count={discussion.filter((d) => d.source === 'slack').length}
           unit="message"
         />
       </Inline>
       <Signals key={metadata.asOf} data={data} />
-      <Comment
-        tools={tools}
-        issueKey={issue.key}
-        pending={pending}
-        refresh={refresh}
-        onAccessLost={onAccessLost}
-      />
-      <Evidence key={'items-' + metadata.asOf} data={data} />
+      {!mismatch && comment}
+      <Box xcss={activity} padding="space.200">
+        <Evidence key={'items-' + metadata.asOf} data={data} />
+      </Box>
     </Stack>
   );
 }

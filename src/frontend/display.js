@@ -87,3 +87,41 @@ export function signalGroups(data) {
   }
   return [...groups.values()].slice(0, 20);
 }
+
+export const pullRequestLabel = (pr) =>
+  [isText(pr.repository) && pr.repository.split('/').pop(), Number.isInteger(pr.number) && '#' + pr.number]
+    .filter(isText)
+    .join(' ') || 'GitHub';
+
+const MISMATCH_COPY = {
+  merged_but_not_done: {
+    message:
+      'The code is merged, but the issue isn’t closed. Either the status is out of date or work remains.',
+    draft: (code, status) =>
+      `${code} is merged, but this issue is still "${status}". Is there more to do, or can it be closed?`,
+  },
+  not_started_but_pr_open: {
+    message: 'Code is in review, but the issue hasn’t been started in Jira.',
+    draft: (code, status) =>
+      `${code} is open for review, but this issue is still "${status}". Should the status move forward?`,
+  },
+  done_but_pr_open: {
+    message: 'The issue is done, but code is still waiting to be merged.',
+    draft: (code, status) =>
+      `This issue is "${status}", but ${code} is still open. Is that pull request still needed?`,
+  },
+};
+
+// The backend decides whether there is a mismatch. This only words it for the panel.
+export function mismatchFor(data) {
+  const found = rows(data.mismatches)[0];
+  if (!found || !Object.hasOwn(MISMATCH_COPY, found.type)) return null;
+  const pullRequests = rows(data.relatedPullRequests)
+    .filter((pr) => linkFor('github', pr.url) && Array.isArray(found.urls) && found.urls.includes(pr.url))
+    .slice(0, 3)
+    .map((pr) => ({ url: pr.url, status: pr.status, label: pullRequestLabel(pr) }));
+  if (!pullRequests.length) return null;
+  const { message, draft } = MISMATCH_COPY[found.type];
+  const { status } = data.issue;
+  return { status, pullRequests, message, draft: draft(pullRequests[0].label, status) };
+}
