@@ -9,7 +9,7 @@ Open **DevMate** on a Jira issue to see its description, related pull requests a
 ## Try the flow
 
 1. Open an issue with a pull request and a Slack discussion mentioning its key. Compare **All**, **Jira**, **GitHub** and **Slack** in Source activity. A possible blocker or decision is a keyword match. Check the source before acting.
-2. Use **Show time** to see when DevMate fetched the context. **Refresh** bypasses the cache. An unavailable source has a warning and does not count as zero results.
+2. Use **Show time** to see when DevMate fetched the context. **Refresh** bypasses the cache. **Not connected** means setup is required. **Unavailable** means the source failed to load. Neither counts as zero results.
 3. Check **My work** or **Project** to find a related issue. Filters apply to one Jira page of up to 20 results. Follow an issue key to open it in Jira.
 4. Choose **Add comment** and type an update. Review the exact text and key, then cancel or post. Cancelling preserves the draft while the panel stays open. A confirmed comment triggers a fresh read. Check Jira Activity if the outcome is uncertain.
 
