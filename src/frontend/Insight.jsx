@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Box, Button, Heading, Inline, SectionMessage, Stack, Text, xcss } from '@forge/react';
-import { isText, freshness, rows, unavailable } from './display.js';
+import { isText, freshness, needsSetup, rows, unavailable } from './display.js';
 import { Signals, Evidence } from './Evidence.jsx';
 import { Comment } from './Comment.jsx';
 import { useClock } from './Status.jsx';
@@ -16,7 +16,7 @@ const jira = xcss({ ...card, backgroundColor: 'color.background.accent.blue.subt
 const github = xcss({ ...card, backgroundColor: 'color.background.accent.purple.subtlest' });
 const slack = xcss({ ...card, backgroundColor: 'color.background.accent.teal.subtlest' });
 
-function Source({ name, style, count, unit, missing = false }) {
+function Source({ name, style, count, unit, status = '' }) {
   return (
     <Box xcss={style} padding="space.150">
       <Stack space="space.050">
@@ -24,7 +24,7 @@ function Source({ name, style, count, unit, missing = false }) {
           {name}
         </Text>
         <Text weight="bold">
-          {missing ? 'Unavailable' : count + ' ' + unit + (count === 1 ? '' : 's')}
+          {status || count + ' ' + unit + (count === 1 ? '' : 's')}
         </Text>
       </Stack>
     </Box>
@@ -40,6 +40,11 @@ export function Insight({ tools, check, onAccessLost }) {
   const [details, setDetails] = useState(false);
   const time = freshness(metadata, now);
   const missing = ['GitHub', 'Slack'].filter((name) => unavailable(metadata, name.toLowerCase()));
+  const disconnected = missing.filter((name) => needsSetup(metadata, name.toLowerCase()));
+  const outages = missing.filter((name) => !disconnected.includes(name));
+  const statusFor = (name) =>
+    disconnected.includes(name) ? 'Not connected' : outages.includes(name) ? 'Unavailable' : '';
+  const partial = metadata.partial && !missing.length;
   const discussion = rows(data.discussions);
   const description = isText(issue.description)
     ? issue.description
@@ -82,16 +87,16 @@ export function Insight({ tools, check, onAccessLost }) {
           </Button>
         )}
       </Stack>
-      {(metadata.partial || missing.length > 0 || time.stale) && (
+      {(partial || outages.length > 0 || time.stale) && (
         <SectionMessage
           appearance="warning"
           title={time.stale ? 'Check the latest activity' : 'Partial result'}
         >
           <Text>
             {[
-              missing.length
-                ? missing.join(' and ') + ' unavailable.'
-                : metadata.partial
+              outages.length
+                ? outages.join(' and ') + ' unavailable.'
+                : partial
                   ? 'Some context could not be loaded.'
                   : '',
               time.stale ? 'This snapshot may be out of date.' : '',
@@ -107,14 +112,14 @@ export function Insight({ tools, check, onAccessLost }) {
         <Source
           name="GitHub"
           style={github}
-          missing={missing.includes('GitHub')}
+          status={statusFor('GitHub')}
           count={rows(data.relatedPullRequests).length}
           unit="pull request"
         />
         <Source
           name="Slack"
           style={slack}
-          missing={missing.includes('Slack')}
+          status={statusFor('Slack')}
           count={discussion.filter((d) => d.source === 'slack').length}
           unit="message"
         />

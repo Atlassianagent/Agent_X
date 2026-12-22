@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Box, Button, Heading, Inline, Link, Lozenge, Stack, Text, xcss } from '@forge/react';
-import { isText, linkFor, localDate, rows, signalGroups, unavailable } from './display.js';
+import { isText, linkFor, localDate, needsSetup, rows, signalGroups, unavailable } from './display.js';
 
 const rule = xcss({
   borderTopWidth: 'border.width',
@@ -142,15 +142,20 @@ export function Evidence({ data }) {
   const offset = page * 20;
   const section = items.slice(offset, offset + 20);
   const missing = source !== 'All' && unavailable(data.metadata, source.toLowerCase());
-  const empty = missing
-    ? source + ' is unavailable. Refresh to try again.'
-    : source === 'All'
-      ? 'No pull requests or discussions returned.'
-      : source === 'GitHub'
-        ? 'No matching pull requests found.'
-        : source === 'Jira'
-          ? 'No Jira comments in this context.'
-          : 'No matching Slack messages found.';
+  function emptyMessage() {
+    if (missing) {
+      if (needsSetup(data.metadata, source.toLowerCase())) {
+        return source + ' is not connected. Ask your app admin to connect it for this environment.';
+      }
+      return source + ' is unavailable. Refresh to try again.';
+    }
+    if (source === 'GitHub') return 'No matching pull requests found.';
+    if (source === 'Slack') return 'No matching Slack messages found.';
+    if (source === 'Jira') return 'No Jira comments in this context.';
+    const incomplete = data.metadata.partial ||
+      ['github', 'slack'].some((key) => unavailable(data.metadata, key));
+    return incomplete ? 'No activity from the available sources.' : 'No pull requests or discussions returned.';
+  }
   return (
     <Stack space="space.100">
       <Inline alignBlock="center" spread="space-between" space="space.100" shouldWrap>
@@ -185,7 +190,7 @@ export function Evidence({ data }) {
           )}
         </Box>
       ))}
-      {!items.length && <Text color="color.text.subtle">{empty}</Text>}
+      {!items.length && <Text color="color.text.subtle">{emptyMessage()}</Text>}
       {items.length > 3 && (
         <Inline space="space.100" shouldWrap alignBlock="center">
           {page > 0 && <Button onClick={() => setPage(page - 1)}>Previous sources</Button>}

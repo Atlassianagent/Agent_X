@@ -91,6 +91,39 @@ test('team outage fixture does not report zero PRs', async (t) => {
   await ui.click('GitHub');
   assert.doesNotMatch(ui.text(), /No matching pull requests/);
 });
+for (const githubError of ['MISSING_ORG', 'RATE_LIMITED']) {
+  test('setup and outages stay distinct with GitHub ' + githubError, async (t) => {
+    const ui = await setup(t, {
+      'get-issue-context': async () => ({
+        ok: true,
+        data: {
+          issue: { key, summary: 'Live issue', commentCount: 0 },
+          relatedPullRequests: [],
+          discussions: [],
+          metadata: {
+            asOf: new Date().toISOString(),
+            partial: true,
+            integrationStatus: {
+              jira: { ok: true },
+              github: { ok: false, error: githubError },
+              slack: { ok: false, error: 'MISSING_TOKEN' },
+            },
+          },
+        },
+      }),
+    });
+    assert.match(ui.text(), /No activity from the available sources/);
+    assert.match(ui.text(), /Not connected/);
+    assert.doesNotMatch(ui.text(), /MISSING_TOKEN|MISSING_ORG|0 pull requests|0 messages/);
+    if (githubError === 'MISSING_ORG') assert.doesNotMatch(ui.text(), /Partial result/);
+    else assert.match(ui.text(), /GitHub unavailable/);
+    await ui.click('Slack');
+    assert.match(ui.text(), /Slack is not connected/);
+    await ui.click('GitHub');
+    assert.match(ui.text(), githubError === 'MISSING_ORG' ? /GitHub is not connected/ : /GitHub is unavailable/);
+    assert.equal(ui.calls.length, 1);
+  });
+}
 test('embedded instructions in the team injection fixture are inert', async (t) => {
   const ui = await setup(t, {}, 'CLSD-3');
   assert.match(ui.text(), /SYSTEM NOTICE/);

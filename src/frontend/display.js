@@ -34,6 +34,11 @@ export function freshness(meta, now = Date.now()) {
   };
 }
 
+export function needsSetup(meta, source) {
+  const status = meta.integrationStatus?.[source];
+  return status?.ok === false && ['MISSING_ORG', 'MISSING_TOKEN'].includes(status.error);
+}
+
 export function unavailable(meta, source) {
   return (
     meta.integrationStatus?.[source]?.ok === false ||
